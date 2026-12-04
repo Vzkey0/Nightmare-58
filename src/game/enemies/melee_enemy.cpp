@@ -95,9 +95,13 @@ BehaviorTree::AttackQueue attacks_of(const Actions & actions)
 const StringName & attack_clip(EnemyAction action)
 {
   // In EnemyAction order. The dog's leap has the same clip name as the skeleton's lunge.
-  static const StringName CLIPS[] = {"attack_chop",   "attack_sweep",  "attack_lunge", "attack_bite",   "attack_pounce",
-                                     "attack_rake",   "attack_snap",   "attack_lunge", "attack_thrash", "attack_maul",
-                                     "attack_crunch", "attack_whirl",  "attack_crash", "attack_frenzy", "attack_quake"};
+  static const StringName CLIPS[] = {
+    "attack_chop",      "attack_sweep",     "attack_lunge",     "attack_bite",       "attack_pounce",
+    "attack_rake",      "attack_snap",      "attack_lunge",     "attack_thrash",     "attack_maul",
+    "attack_crunch",    "attack_whirl",     "attack_crash",     "attack_frenzy",     "attack_quake",
+    "attack_rake",      "attack_sack_slam", "attack_sack_sweep","attack_lunge",      "attack_bone_throw",
+    "attack_scream",    "attack_flurry",
+  };
   return CLIPS[static_cast<int>(action)];
 }
 
