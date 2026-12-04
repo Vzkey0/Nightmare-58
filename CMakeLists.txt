@@ -51,6 +51,9 @@ target_link_libraries(enemy_ai_benchmark PRIVATE nightmare58_core)
 add_executable(progression_benchmark benchmarks/progression_benchmark.cpp)
 target_link_libraries(progression_benchmark PRIVATE nightmare58_core)
 
+add_executable(silbon_ai_benchmark benchmarks/silbon_ai_benchmark.cpp)
+target_link_libraries(silbon_ai_benchmark PRIVATE nightmare58_core)
+
 add_executable(Nightmare58 src/main.cpp)
 target_link_libraries(Nightmare58 PRIVATE Designar::Designar)
 
