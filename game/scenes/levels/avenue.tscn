@@ -66,6 +66,9 @@ particles_anim_loop = false
 material = SubResource("rain_material")
 size = Vector2(0.014, 0.75)
 
+[sub_resource type="BoxShape3D" id="llano_exit_shape"]
+size = Vector3(3.6, 3.0, 5.2)
+
 [node name="Avenue" type="Node3D" unique_id=1986195629]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=559382809]
@@ -339,3 +342,20 @@ pickup_id = 6
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 95.5, 1.05, -122.35)
 collision_layer = 0
 collision_mask = 2
+
+[node name="LlanoExit" type="LevelTransition" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 309.8, 1.5, -115.0)
+collision_layer = 0
+collision_mask = 2
+target_scene = "res://scenes/levels/llano.tscn"
+prompt_text = "E  Avanzar hacia El Llano"
+
+[node name="Shape" type="CollisionShape3D" parent="LlanoExit"]
+shape = SubResource("llano_exit_shape")
+
+[node name="ExitLight" type="OmniLight3D" parent="LlanoExit"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4, 1.1, 0)
+light_color = Color(0.95, 0.8, 0.52, 1)
+light_energy = 1.4
+light_specular = 0.0
+omni_range = 10.0
