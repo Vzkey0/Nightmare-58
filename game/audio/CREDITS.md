@@ -36,3 +36,4 @@ Lo corta [build_opening_sfx.py](../../art/audio/build_opening_sfx.py).
 | `player/slam_*` | [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | CC0 |
 | `player/step_*` | [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2) | rubberduck | CC0 |
 | `player/roll_*`, `player/step_*` | [Sound Effects Pack](https://opengameart.org/content/sound-effects-pack) | OwlishMedia | CC0 |
+| `silbon/*`, `llano/distant_gaita` | Derivados con [build_sfx.py](../../art/audio/build_sfx.py) (`--silbon`) a partir de `opening/` y `player/` | Nightmare 58 (fuentes listadas arriba) | Pixabay / CC0 |

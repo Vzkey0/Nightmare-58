@@ -1,6 +1,8 @@
 """Builds game/audio from the CC0 packs listed in game/audio/CREDITS.md.
 
-Usage: python build_sfx.py <folder with the packs unpacked> (needs numpy and ffmpeg)
+Usage:
+  python build_sfx.py <folder with the packs unpacked>  (needs numpy and ffmpeg)
+  python build_sfx.py --silbon                          (synthesizes El Silbón SFX with ffmpeg)
 
 Each sound is cut or layered here, so a sound can be redone by changing one line. Layers are
 aligned on their attack and mixed at the gain beside them, in dB. A set of variants shares one
@@ -11,11 +13,98 @@ import os
 import subprocess
 import sys
 
+RATE = 44100
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "game", "audio")
+
+
+def build_silbon_sfx():
+  """Builds El Silbón's boss SFX into game/audio/silbon/ from existing repo audio + ffmpeg synthesis."""
+  silbon_dir = os.path.join(OUT, "silbon")
+  os.makedirs(silbon_dir, exist_ok=True)
+  audio = lambda rel: os.path.join(OUT, *rel.split("/"))
+
+  def render(name, inputs, filter_complex):
+    cmd = ["ffmpeg", "-v", "error", "-y"]
+    for inp in inputs:
+      cmd += ["-i", inp]
+    cmd += [
+      "-filter_complex", filter_complex,
+      "-map", "[out]", "-ac", "1", "-ar", str(RATE),
+      "-c:a", "libvorbis", "-q:a", "6",
+      os.path.join(silbon_dir, name + ".ogg"),
+    ]
+    subprocess.run(cmd, check=True)
+    print(f"silbon/{name}.ogg")
+
+  # Claw slash: heavy blade whoosh pitched lower with sharp metallic scrape.
+  render(
+    "claw_swing",
+    [audio("player/swing_heavy_1.ogg"), audio("player/swing_3.ogg")],
+    "[0:a]asetrate=44100*0.78,aresample=44100,volume=1.1[a];"
+    "[1:a]asetrate=44100*1.15,aresample=44100,highpass=f=900,volume=0.75[b];"
+    "[a][b]amix=inputs=2:duration=longest:normalize=0,atrim=0:0.65,"
+    "afade=t=out:st=0.45:d=0.20,alimiter=limit=0.9[out]",
+  )
+
+  # Sack slam: crushing impact + rattling bones + low sub-thump.
+  render(
+    "sack_slam",
+    [audio("player/slam_1.ogg"), audio("opening/bones.ogg")],
+    "[0:a]asetrate=44100*0.82,aresample=44100,lowpass=f=2200,volume=1.25[a];"
+    "[1:a]atrim=0:0.95,asetrate=44100*0.92,aresample=44100,highpass=f=320,volume=0.95[b];"
+    "[a][b]amix=inputs=2:duration=longest:normalize=0,atrim=0:1.15,"
+    "afade=t=out:st=0.85:d=0.30,alimiter=limit=0.9[out]",
+  )
+
+  # Bone throw: crisp bone clatter whipped into a fast air whoosh.
+  render(
+    "bone_throw",
+    [audio("opening/bones.ogg"), audio("player/swing_2.ogg")],
+    "[0:a]atrim=0:0.35,asetrate=44100*1.22,aresample=44100,highpass=f=500,volume=1.0[a];"
+    "[1:a]asetrate=44100*1.28,aresample=44100,adelay=45|45,volume=1.1[b];"
+    "[a][b]amix=inputs=2:duration=longest:normalize=0,atrim=0:0.55,"
+    "afade=t=out:st=0.38:d=0.17,alimiter=limit=0.9[out]",
+  )
+
+  # Supernatural AoE scream / enrage: distorted pitched whistle + eerie ring + dark sub-rumble.
+  render(
+    "scream",
+    [audio("opening/whistle.ogg"), audio("opening/tinnitus.ogg")],
+    "[0:a]atrim=0.4:2.2,asetrate=44100*1.32,aresample=44100,acrusher=bits=10:mode=log:mix=0.45,"
+    "bandpass=f=1350:width_type=q:w=1.2,aecho=0.8:0.7:45|90:0.35|0.25,volume=1.35[a];"
+    "[1:a]atrim=0:1.8,asetrate=44100*0.65,aresample=44100,bandpass=f=1800:width_type=q:w=1.8,volume=0.55[b];"
+    "aevalsrc=0.35*sin(2*PI*72*t)*exp(-1.1*t):s=44100:d=1.8[c];"
+    "[a][b][c]amix=inputs=3:duration=shortest:normalize=0,atrim=0:1.75,"
+    "afade=t=in:st=0:d=0.06,afade=t=out:st=1.25:d=0.50,alimiter=limit=0.9[out]",
+  )
+
+
+  # Distant Venezuelan cuatro / gaita loop that returns across El Llano after El Silbón falls.
+  llano_dir = os.path.join(OUT, "llano")
+  os.makedirs(llano_dir, exist_ok=True)
+  cmd = [
+    "ffmpeg", "-v", "error", "-y",
+    "-i", audio("opening/radio_music.ogg"),
+    "-filter_complex",
+    "[0:a]atrim=0:38,asetpts=PTS-STARTPTS,"
+    "equalizer=f=420:t=q:w=1.0:g=4.5,equalizer=f=950:t=q:w=1.2:g=1.8,"
+    "lowpass=f=2200,aecho=0.85:0.72:115|245:0.28|0.16,"
+    "afade=t=in:st=0:d=1.8,afade=t=out:st=36.0:d=2.0,alimiter=limit=0.88[out]",
+    "-map", "[out]", "-ac", "1", "-ar", str(RATE),
+    "-c:a", "libvorbis", "-q:a", "6",
+    os.path.join(llano_dir, "distant_gaita.ogg"),
+  ]
+  subprocess.run(cmd, check=True)
+  print("llano/distant_gaita.ogg")
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--silbon":
+  build_silbon_sfx()
+  sys.exit(0)
+
 import numpy as np
 
-RATE = 44100
 PACKS = sys.argv[1]
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "game", "audio")
 PEAK = 10 ** (-1 / 20) # Head room left on the loudest variant of a set.
 ONSET = 0.3            # Share of the peak that marks an attack.
 

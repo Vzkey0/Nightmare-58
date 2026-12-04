@@ -29,6 +29,7 @@ add_library(nightmare58_core STATIC
   src/core/progression/skill_tree.cpp
   src/core/ai/behavior_tree.cpp
   src/core/ai/enemy_actions.cpp
+  src/core/ai/silbon_ai.cpp
   src/core/player/player_actions.cpp)
 target_include_directories(nightmare58_core PUBLIC src)
 target_link_libraries(nightmare58_core PUBLIC Designar::Designar)
@@ -49,6 +50,9 @@ target_link_libraries(enemy_ai_benchmark PRIVATE nightmare58_core)
 
 add_executable(progression_benchmark benchmarks/progression_benchmark.cpp)
 target_link_libraries(progression_benchmark PRIVATE nightmare58_core)
+
+add_executable(silbon_ai_benchmark benchmarks/silbon_ai_benchmark.cpp)
+target_link_libraries(silbon_ai_benchmark PRIVATE nightmare58_core)
 
 add_executable(Nightmare58 src/main.cpp)
 target_link_libraries(Nightmare58 PRIVATE Designar::Designar)

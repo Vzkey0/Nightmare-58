@@ -19,9 +19,19 @@ const EnemyTiming & EnemyActions::timing(EnemyAction action)
   static constexpr EnemyTiming CRASH{2.4f, 0.7f, 1.033f, 1.167f, 32};
   static constexpr EnemyTiming FRENZY{2.8f, 1.35f, 0.433f, 0.567f, 18, {0.667f, 0.9f, 1.5f}};
   static constexpr EnemyTiming QUAKE{2.467f, 0.7f, 0.933f, 1.067f, 34};
+  // El Silbón's timings, matching animate_silbon.py (30 fps).
+  static constexpr EnemyTiming SILBON_RAKE{1.533f, 0.57f, 0.667f, 0.767f, 22};
+  static constexpr EnemyTiming SACK_SLAM{2.2f, 0.8f, 0.967f, 1.067f, 34};
+  static constexpr EnemyTiming SACK_SWEEP{2.f, 0.6f, 0.733f, 0.9f, 26};
+  static constexpr EnemyTiming SILBON_LUNGE{2.133f, 0.7f, 0.967f, 1.1f, 30};
+  static constexpr EnemyTiming BONE_THROW{2.f, 0.85f, 0.967f, 1.067f, 18};
+  static constexpr EnemyTiming SCREAM{2.333f, 0.7f, 0.8f, 1.467f, 28};
+  static constexpr EnemyTiming FLURRY{2.8f, 1.45f, 0.6f, 0.7f, 20, {0.967f, 1.6f}};
   static constexpr EnemyTiming HURT{0.5f};
   // Only revive() ends it.
   static constexpr EnemyTiming DEAD{1e9f};
+  static constexpr EnemyTiming WHISTLE{3.f};
+  static constexpr EnemyTiming ENRAGE{3.2f};
 
   switch (action)
   {
@@ -55,10 +65,28 @@ const EnemyTiming & EnemyActions::timing(EnemyAction action)
       return FRENZY;
     case EnemyAction::Quake:
       return QUAKE;
+    case EnemyAction::SilbonRake:
+      return SILBON_RAKE;
+    case EnemyAction::SackSlam:
+      return SACK_SLAM;
+    case EnemyAction::SackSweep:
+      return SACK_SWEEP;
+    case EnemyAction::SilbonLunge:
+      return SILBON_LUNGE;
+    case EnemyAction::BoneThrow:
+      return BONE_THROW;
+    case EnemyAction::Scream:
+      return SCREAM;
+    case EnemyAction::Flurry:
+      return FLURRY;
     case EnemyAction::Hurt:
       return HURT;
     case EnemyAction::Dead:
       return DEAD;
+    case EnemyAction::Whistle:
+      return WHISTLE;
+    case EnemyAction::Enrage:
+      return ENRAGE;
     default:
       return NONE;
   }

@@ -7,6 +7,7 @@
 #include <core/ai/attack_turns.hpp>
 #include <core/ai/behavior_tree.hpp>
 #include <core/ai/enemy_actions.hpp>
+#include <core/ai/silbon_ai.hpp>
 #include <core/combat/distance.hpp>
 #include <core/combat/health.hpp>
 #include <core/combat/health_trail.hpp>
@@ -1612,6 +1613,166 @@ static void test_endless_lochas()
   assert(loaded.from_text(normal.to_text()) && !loaded.endless());
 }
 
+static void test_silbon_timings()
+{
+  // Every clip duration and hit window matches art/characters/animate_silbon.py (30 fps).
+  const EnemyTiming & rake = EnemyActions::timing(EnemyAction::SilbonRake);
+  assert(rake.duration > 1.52f && rake.duration < 1.55f);
+  assert(EnemyActions::window_at(rake, 0.70f) == 0);
+
+  const EnemyTiming & slam = EnemyActions::timing(EnemyAction::SackSlam);
+  assert(slam.duration > 2.19f && slam.duration < 2.21f);
+  assert(EnemyActions::window_at(slam, 1.0f) == 0);
+
+  const EnemyTiming & sweep = EnemyActions::timing(EnemyAction::SackSweep);
+  assert(sweep.duration > 1.99f && sweep.duration < 2.01f);
+  assert(EnemyActions::window_at(sweep, 0.80f) == 0);
+
+  const EnemyTiming & lunge = EnemyActions::timing(EnemyAction::SilbonLunge);
+  assert(lunge.duration > 2.12f && lunge.duration < 2.15f);
+  assert(EnemyActions::window_at(lunge, 1.0f) == 0);
+
+  const EnemyTiming & bone = EnemyActions::timing(EnemyAction::BoneThrow);
+  assert(bone.duration > 1.99f && bone.duration < 2.01f);
+  assert(EnemyActions::window_at(bone, 0.98f) == 0);
+
+  const EnemyTiming & scream = EnemyActions::timing(EnemyAction::Scream);
+  assert(scream.duration > 2.32f && scream.duration < 2.35f);
+  assert(EnemyActions::window_at(scream, 0.85f) == 0 && EnemyActions::window_at(scream, 1.40f) == 0);
+
+  // Flurry lands 3 distinct blows: rake (0.60s), backhand (0.97s), sack slam (1.60s).
+  const EnemyTiming & flurry = EnemyActions::timing(EnemyAction::Flurry);
+  assert(flurry.duration > 2.79f && flurry.duration < 2.81f);
+  assert(EnemyActions::window_at(flurry, 0.62f) == 0);
+  assert(EnemyActions::window_at(flurry, 0.80f) == -1);
+  assert(EnemyActions::window_at(flurry, 0.99f) == 1);
+  assert(EnemyActions::window_at(flurry, 1.30f) == -1);
+  assert(EnemyActions::window_at(flurry, 1.62f) == 2);
+
+  // Whistle (3.0s) and Enrage (3.2s) are non-attacking busy actions that finish cleanly.
+  EnemyActions actions;
+  actions.start(EnemyAction::Whistle);
+  assert(actions.busy() && !actions.attacking());
+  run_enemy(actions, 2.8f);
+  assert(actions.busy());
+  run_enemy(actions, 0.3f);
+  assert(!actions.busy());
+
+  actions.start(EnemyAction::Enrage);
+  assert(actions.busy() && !actions.attacking());
+  run_enemy(actions, 3.0f);
+  assert(actions.busy());
+  run_enemy(actions, 0.3f);
+  assert(!actions.busy());
+}
+
+static void test_silbon_phases()
+{
+  assert(SilbonAI::phase_for(1.0f) == SilbonPhase::Phase1);
+  assert(SilbonAI::phase_for(0.66f) == SilbonPhase::Phase1);
+  assert(SilbonAI::phase_for(0.659f) == SilbonPhase::Phase2);
+  assert(SilbonAI::phase_for(0.33f) == SilbonPhase::Phase2);
+  assert(SilbonAI::phase_for(0.329f) == SilbonPhase::Phase3);
+  assert(SilbonAI::phase_for(0.0f) == SilbonPhase::Phase3);
+
+  // Phase 1 unlocks base kit only; Phase 2 adds Flurry; Phase 3 adds Scream.
+  assert(SilbonAI::unlocked_in(EnemyAction::SilbonRake, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::SackSlam, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::SackSweep, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::SilbonLunge, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::BoneThrow, SilbonPhase::Phase1));
+  assert(!SilbonAI::unlocked_in(EnemyAction::Flurry, SilbonPhase::Phase1));
+  assert(!SilbonAI::unlocked_in(EnemyAction::Scream, SilbonPhase::Phase1));
+
+  assert(SilbonAI::unlocked_in(EnemyAction::Flurry, SilbonPhase::Phase2));
+  assert(!SilbonAI::unlocked_in(EnemyAction::Scream, SilbonPhase::Phase2));
+  assert(SilbonAI::unlocked_in(EnemyAction::Flurry, SilbonPhase::Phase3));
+  assert(SilbonAI::unlocked_in(EnemyAction::Scream, SilbonPhase::Phase3));
+
+  // Aggressiveness escalates monotonically across phases.
+  assert(SilbonAI::haste_for(SilbonPhase::Phase1) < SilbonAI::haste_for(SilbonPhase::Phase2));
+  assert(SilbonAI::haste_for(SilbonPhase::Phase2) < SilbonAI::haste_for(SilbonPhase::Phase3));
+  assert(SilbonAI::wait_min_for(SilbonPhase::Phase1) > SilbonAI::wait_min_for(SilbonPhase::Phase2));
+  assert(SilbonAI::wait_min_for(SilbonPhase::Phase2) > SilbonAI::wait_min_for(SilbonPhase::Phase3));
+  assert(SilbonAI::cooldown_scale_for(SilbonPhase::Phase1) > SilbonAI::cooldown_scale_for(SilbonPhase::Phase2));
+  assert(SilbonAI::cooldown_scale_for(SilbonPhase::Phase2) > SilbonAI::cooldown_scale_for(SilbonPhase::Phase3));
+
+  SilbonAI ai;
+  assert(ai.phase() == SilbonPhase::Phase1);
+  assert(!ai.check_phase_transition(0.80f));
+  assert(!ai.check_phase_transition(0.66f));
+  assert(ai.check_phase_transition(0.60f));
+  assert(ai.phase() == SilbonPhase::Phase2);
+  assert(!ai.check_phase_transition(0.50f)); // Does not re-trigger enrage inside Phase 2.
+  assert(!ai.check_phase_transition(0.90f)); // Never regresses without reset().
+  assert(ai.check_phase_transition(0.25f));
+  assert(ai.phase() == SilbonPhase::Phase3);
+  assert(!ai.check_phase_transition(0.10f));
+
+  // Reset restores Phase 1; a massive burst skipping Phase 2 transitions straight to Phase 3.
+  ai.reset();
+  assert(ai.phase() == SilbonPhase::Phase1);
+  assert(ai.check_phase_transition(0.20f));
+  assert(ai.phase() == SilbonPhase::Phase3);
+}
+
+static void test_silbon_heap_selection()
+{
+  SilbonAI ai;
+
+  // Far range selects BoneThrow; select_attack is pure until commit_attack.
+  assert(ai.select_attack(12.f) == EnemyAction::BoneThrow);
+  assert(ai.select_attack(12.f) == EnemyAction::BoneThrow);
+  ai.commit_attack(EnemyAction::BoneThrow);
+  assert(ai.cooldown_remaining(EnemyAction::BoneThrow) > 0.f);
+  assert(ai.select_attack(12.f) == EnemyAction::None); // Only ranged move is on cooldown.
+
+  // Mid range (7 m) selects Lunge while BoneThrow is on cooldown, and beyond max range yields None.
+  assert(ai.select_attack(7.f) == EnemyAction::SilbonLunge);
+  assert(ai.select_attack(30.f) == EnemyAction::None);
+
+  // Close range in Phase 1 picks among SackSlam, SackSweep, SilbonRake — never Flurry or Scream.
+  const EnemyAction first = ai.select_attack(3.2f);
+  assert(first == EnemyAction::SackSlam || first == EnemyAction::SackSweep || first == EnemyAction::SilbonRake);
+  ai.commit_attack(first);
+  const EnemyAction second = ai.select_attack(3.2f);
+  assert(second != first && second != EnemyAction::None);
+  assert(second != EnemyAction::Flurry && second != EnemyAction::Scream);
+  ai.commit_attack(second);
+  const EnemyAction third = ai.select_attack(3.2f);
+  assert(third != first && third != second && third != EnemyAction::None);
+  assert(third != EnemyAction::Flurry && third != EnemyAction::Scream);
+  ai.commit_attack(third);
+  assert(ai.select_attack(3.2f) == EnemyAction::None); // All 3 close Phase 1 moves on cooldown.
+
+  // Advancing time restores cooldowns.
+  ai.update(10.f);
+  assert(ai.cooldown_remaining(EnemyAction::BoneThrow) == 0.f);
+  assert(ai.select_attack(12.f) == EnemyAction::BoneThrow);
+
+  // Phase 2 unlocks Flurry and gives it top close-range priority in the DeSiGNAR heap.
+  assert(ai.check_phase_transition(0.55f));
+  assert(ai.select_attack(3.0f) == EnemyAction::Flurry);
+  ai.commit_attack(EnemyAction::Flurry);
+  const float p2_cd = ai.cooldown_remaining(EnemyAction::Flurry);
+  assert(p2_cd < SilbonAI::spec_of(EnemyAction::Flurry).cooldown);
+
+  // Phase 3 unlocks Scream (AoE) and prioritizes it immediately at close-to-mid range.
+  assert(ai.check_phase_transition(0.25f));
+  assert(ai.select_attack(3.2f) == EnemyAction::Scream);
+  ai.commit_attack(EnemyAction::Scream);
+  assert(ai.cooldown_remaining(EnemyAction::Scream) < SilbonAI::spec_of(EnemyAction::Scream).cooldown);
+
+  // Inverted whistle: louder as distance increases, faint when right beside the player.
+  assert(SilbonAI::inverted_whistle_gain(0.f) == SilbonAI::WHISTLE_MIN_GAIN);
+  assert(SilbonAI::inverted_whistle_gain(SilbonAI::WHISTLE_NEAR_DISTANCE) == SilbonAI::WHISTLE_MIN_GAIN);
+  assert(SilbonAI::inverted_whistle_gain(10.f) < SilbonAI::inverted_whistle_gain(18.f));
+  assert(SilbonAI::inverted_whistle_gain(18.f) < SilbonAI::inverted_whistle_gain(SilbonAI::WHISTLE_FAR_DISTANCE));
+  assert(SilbonAI::inverted_whistle_gain(40.f) == SilbonAI::WHISTLE_MAX_GAIN);
+  assert(SilbonAI::inverted_whistle_db(4.f) < SilbonAI::inverted_whistle_db(15.f));
+  assert(SilbonAI::inverted_whistle_db(15.f) < SilbonAI::inverted_whistle_db(26.f));
+}
+
 int main()
 {
   assert(classify_distance(2.f, 3.f, 8.f) == DistanceRange::Near);
@@ -1628,6 +1789,9 @@ int main()
   test_attack_turns();
   test_enemy_attack();
   test_enemy_stagger();
+  test_silbon_timings();
+  test_silbon_phases();
+  test_silbon_heap_selection();
   test_player_action_lifetime();
   test_player_action_buffer();
   test_player_dodge_cancel();

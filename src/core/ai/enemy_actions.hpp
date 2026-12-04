@@ -2,12 +2,13 @@
 
 // The attacks stay first: their value is the attack id the behavior tree hands out.
 // Chop, Sweep and Lunge are the skeleton's; Bite, Pounce and Rake the rat's; Snap, Leap and Thrash the dog's;
-// the rest are Güino's, the last two only in his fury.
+// Maul through Quake are Güino's; SilbonRake through Flurry are El Silbón's.
 enum class EnemyAction
 {
   Chop, Sweep, Lunge, Bite, Pounce, Rake, Snap, Leap, Thrash,
   Maul, Crunch, Whirl, Crash, Frenzy, Quake,
-  None, Hurt, Dead
+  SilbonRake, SackSlam, SackSweep, SilbonLunge, BoneThrow, Scream, Flurry,
+  None, Hurt, Dead, Whistle, Enrage
 };
 
 // Seconds from the start of the clip. duration must match the animate_*.py of its enemy in art/characters.
