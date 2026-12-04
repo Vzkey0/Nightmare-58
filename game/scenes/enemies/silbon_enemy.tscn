@@ -1,0 +1,250 @@
+[gd_scene load_steps=21 format=3]
+
+[ext_resource type="PackedScene" path="res://models/characters/silbon.glb" id="1_model"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/opening/whistle.ogg" id="2_whistle"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/claw_swing.ogg" id="3_claw"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/sack_slam.ogg" id="4_sack"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/bone_throw.ogg" id="5_throw"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/scream.ogg" id="6_scream"]
+[ext_resource type="FontFile" path="res://fonts/Oswald.ttf" id="7_oswald"]
+
+[sub_resource type="CapsuleShape3D" id="body_shape"]
+radius = 0.65
+height = 3.2
+
+[sub_resource type="CapsuleShape3D" id="claw_shape"]
+radius = 0.35
+height = 1.25
+
+[sub_resource type="CapsuleShape3D" id="sack_shape"]
+radius = 0.48
+height = 1.4
+
+[sub_resource type="CylinderShape3D" id="slam_shape"]
+height = 1.4
+radius = 3.0
+
+[sub_resource type="CylinderShape3D" id="scream_shape"]
+height = 3.0
+radius = 6.2
+
+[sub_resource type="StandardMaterial3D" id="spark_material"]
+shading_mode = 0
+vertex_color_use_as_albedo = true
+
+[sub_resource type="BoxMesh" id="spark_mesh"]
+material = SubResource("spark_material")
+size = Vector3(0.07, 0.07, 0.07)
+
+[sub_resource type="Gradient" id="spark_fade"]
+colors = PackedColorArray(1, 0.95, 0.75, 1, 0.75, 0.68, 0.5, 0)
+
+[sub_resource type="BoxMesh" id="dust_mesh"]
+material = SubResource("spark_material")
+size = Vector3(0.18, 0.18, 0.18)
+
+[sub_resource type="Gradient" id="dust_fade"]
+colors = PackedColorArray(0.45, 0.4, 0.34, 0.9, 0.24, 0.22, 0.2, 0)
+
+[sub_resource type="BoxMesh" id="wave_mesh"]
+material = SubResource("spark_material")
+size = Vector3(0.14, 0.28, 0.14)
+
+[sub_resource type="Gradient" id="wave_fade"]
+colors = PackedColorArray(0.82, 0.9, 1, 0.85, 0.45, 0.52, 0.65, 0)
+
+[sub_resource type="FontVariation" id="title_font"]
+base_font = ExtResource("7_oswald")
+variation_opentype = {
+2003265652: 600
+}
+
+[node name="SilbonEnemy" type="SilbonEnemy"]
+collision_layer = 12
+collision_mask = 11
+
+[node name="Navigator" type="NavigationAgent3D" parent="."]
+path_desired_distance = 1.0
+target_desired_distance = 1.0
+
+[node name="Body" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+shape = SubResource("body_shape")
+
+[node name="Model" parent="." instance=ExtResource("1_model")]
+
+[node name="ClawBone" type="BoneAttachment3D" parent="Model/armature_silbon/Skeleton3D"]
+bone_name = "hand_r"
+bone_idx = 17
+
+[node name="Hitbox" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D/ClawBone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+enabled = false
+shape = SubResource("claw_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="SackBone" type="BoneAttachment3D" parent="Model/armature_silbon/Skeleton3D"]
+bone_name = "sack"
+bone_idx = 12
+
+[node name="Hitbox" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D/SackBone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+enabled = false
+shape = SubResource("sack_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="Slam" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 1.8)
+enabled = false
+shape = SubResource("slam_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="Dust" type="CPUParticles3D" parent="Model/armature_silbon/Skeleton3D/Slam"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.6, 0)
+emitting = false
+amount = 72
+lifetime = 1.1
+one_shot = true
+explosiveness = 1.0
+local_coords = false
+mesh = SubResource("dust_mesh")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.1
+emission_ring_radius = 2.6
+emission_ring_inner_radius = 0.6
+direction = Vector3(0, 1, 0)
+spread = 70.0
+gravity = Vector3(0, -3, 0)
+initial_velocity_min = 2.0
+initial_velocity_max = 5.5
+damping_min = 2.0
+damping_max = 3.0
+scale_amount_min = 1.4
+scale_amount_max = 3.2
+color_ramp = SubResource("dust_fade")
+
+[node name="Scream" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+enabled = false
+shape = SubResource("scream_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="Wave" type="CPUParticles3D" parent="Model/armature_silbon/Skeleton3D/Scream"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+emitting = false
+amount = 96
+lifetime = 0.85
+one_shot = true
+explosiveness = 0.9
+local_coords = false
+mesh = SubResource("wave_mesh")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.4
+emission_ring_radius = 1.2
+emission_ring_inner_radius = 0.8
+spread = 180.0
+flatness = 0.85
+gravity = Vector3(0, 0.2, 0)
+initial_velocity_min = 6.5
+initial_velocity_max = 9.5
+damping_min = 3.0
+damping_max = 4.5
+scale_amount_min = 1.2
+scale_amount_max = 2.6
+color_ramp = SubResource("wave_fade")
+
+[node name="Sparks" type="CPUParticles3D" parent="."]
+physics_interpolation_mode = 2
+emitting = false
+amount = 34
+lifetime = 0.5
+one_shot = true
+explosiveness = 1.0
+local_coords = false
+mesh = SubResource("spark_mesh")
+spread = 40.0
+gravity = Vector3(0, -11, 0)
+initial_velocity_min = 3.0
+initial_velocity_max = 7.5
+color_ramp = SubResource("spark_fade")
+
+[node name="BarLayer" type="CanvasLayer" parent="."]
+
+[node name="HealthBar" type="StatBar" parent="BarLayer"]
+layout_mode = 3
+anchors_preset = 0
+offset_right = 560.0
+offset_bottom = 18.0
+mouse_filter = 2
+fill_color = Color(0.72, 0.08, 0.1, 1)
+tip = 10.0
+
+[node name="Name" type="Label" parent="BarLayer/HealthBar"]
+layout_mode = 0
+offset_left = 190.0
+offset_top = -40.0
+offset_right = 370.0
+offset_bottom = -10.0
+theme_override_colors/font_color = Color(0.97, 0.93, 0.83, 1)
+theme_override_fonts/font = SubResource("title_font")
+theme_override_font_sizes/font_size = 22
+text = "El Silbón"
+uppercase = true
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Plate" type="FacetPlate" parent="BarLayer/HealthBar/Name"]
+show_behind_parent = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -12.0
+offset_top = -3.0
+offset_right = 12.0
+offset_bottom = 3.0
+mouse_filter = 2
+style = 4
+
+[node name="PhaseLabel" type="Label" parent="BarLayer/HealthBar"]
+layout_mode = 0
+offset_left = 140.0
+offset_top = 24.0
+offset_right = 420.0
+offset_bottom = 48.0
+pivot_offset = Vector2(140, 12)
+theme_override_colors/font_color = Color(0.88, 0.84, 0.74, 1)
+theme_override_fonts/font = SubResource("title_font")
+theme_override_font_sizes/font_size = 15
+text = "FASE I"
+uppercase = true
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Whistle" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2_whistle")
+volume_db = -12.0
+
+[node name="ClawSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_claw")
+volume_db = -1.0
+
+[node name="SackSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("4_sack")
+volume_db = 0.0
+
+[node name="ThrowSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("5_throw")
+volume_db = -1.0
+
+[node name="ScreamSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("6_scream")
+volume_db = 1.0
+
+[editable path="Model"]
