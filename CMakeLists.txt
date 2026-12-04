@@ -29,6 +29,7 @@ add_library(nightmare58_core STATIC
   src/core/progression/skill_tree.cpp
   src/core/ai/behavior_tree.cpp
   src/core/ai/enemy_actions.cpp
+  src/core/ai/silbon_ai.cpp
   src/core/player/player_actions.cpp)
 target_include_directories(nightmare58_core PUBLIC src)
 target_link_libraries(nightmare58_core PUBLIC Designar::Designar)
