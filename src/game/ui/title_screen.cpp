@@ -21,7 +21,9 @@ using namespace godot;
 namespace
 {
 const char * const GAME_SCENE = "res://scenes/levels/avenue.tscn";
+const char * const LLANO_SCENE = "res://scenes/levels/llano.tscn";
 const char * const OPENING_SCENE = "res://scenes/levels/opening.tscn"; // Only a new game sees it.
+constexpr int LLANO_CHAPEL_ID = 1;
 const Vector2 STAGE_SIZE(1920.f, 1080.f);
 constexpr int NO_ROW = -1;
 constexpr float FADE_TIME = 2.2f;
@@ -384,7 +386,11 @@ void TitleScreen::on_name_submitted(const String & name)
 void TitleScreen::start_game()
 {
   SaveFile::select(chosen_slot);
-  enter_game(GAME_SCENE);
+  PlayerProgress saved;
+  if (SaveFile::read_slot(chosen_slot, saved) && saved.chapel() == LLANO_CHAPEL_ID)
+    enter_game(LLANO_SCENE);
+  else
+    enter_game(GAME_SCENE);
 }
 
 // Deferred: changing now takes this node out of the tree while it still handles the key.
