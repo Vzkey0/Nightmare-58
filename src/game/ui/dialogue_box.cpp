@@ -112,7 +112,8 @@ void DialogueBox::start(
   const std::vector<DialogueLine> & lines,
   const String & player_name,
   std::function<void(bool)> on_speaker_change,
-  std::function<void()> on_complete)
+  std::function<void()> on_complete,
+  std::function<void(int)> on_line_change)
 {
   if (lines.empty())
     return;
@@ -120,6 +121,7 @@ void DialogueBox::start(
   protagonist_name = player_name.is_empty() ? String::utf8("Tú") : player_name;
   speaker_callback = std::move(on_speaker_change);
   complete_callback = std::move(on_complete);
+  line_callback = std::move(on_line_change);
   index = 0;
   key_wait = 0.f;
   open_state = true;
@@ -130,9 +132,18 @@ void DialogueBox::start(
 void DialogueBox::show_current()
 {
   const DialogueLine & line = queue[index];
-  const String speaker = (line.speaker.is_empty() || line.speaker == "P") ? protagonist_name : line.speaker;
-  body->set_text(vformat("[center][color=#%s]%s:[/color] %s[/center]", SPEAKER_COLOR.to_html(false), speaker, line.text));
-  typed = static_cast<float>(speaker.length() + 2);
+  quiet = line.caption;
+  if (quiet)
+  {
+    body->set_text(vformat("[center][i]%s[/i][/center]", line.text));
+    typed = 0.f;
+  }
+  else
+  {
+    const String speaker = (line.speaker.is_empty() || line.speaker == "P") ? protagonist_name : line.speaker;
+    body->set_text(vformat("[center][color=#%s]%s:[/color] %s[/center]", SPEAKER_COLOR.to_html(false), speaker, line.text));
+    typed = static_cast<float>(speaker.length() + 2);
+  }
   body->set_visible_characters(static_cast<int>(typed));
   typing = true;
   key_wait = 0.f;
@@ -142,6 +153,8 @@ void DialogueBox::show_current()
 
   if (speaker_callback)
     speaker_callback(line.npc_speaks);
+  if (line_callback)
+    line_callback(index);
 }
 
 void DialogueBox::_process(double delta)
@@ -156,7 +169,7 @@ void DialogueBox::_process(double delta)
   body->set_visible_characters(shown);
   if (shown >= total)
     typing = false;
-  if (key_wait > 0.f || shown == before)
+  if (quiet || key_wait > 0.f || shown == before)
     return;
   const String parsed = body->get_parsed_text();
   if (shown - 1 >= 0 && shown - 1 < parsed.length() && parsed[shown - 1] != ' ')
@@ -217,6 +230,8 @@ void DialogueBox::close()
   auto finish = std::move(complete_callback);
   speaker_callback = nullptr;
   complete_callback = nullptr;
+  line_callback = nullptr;
+  quiet = false;
   queue.clear();
 
   if (finish)
