@@ -67,6 +67,7 @@ add_library(nightmare58_ext SHARED
   src/game/enemies/guino_enemy.cpp
   src/game/enemies/melee_enemy.cpp
   src/game/enemies/rat_enemy.cpp
+  src/game/enemies/silbon_enemy.cpp
   src/game/enemies/skeleton_enemy.cpp
   src/game/ui/dialogue_box.cpp
   src/game/ui/facet_plate.cpp

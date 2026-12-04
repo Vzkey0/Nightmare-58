@@ -10,6 +10,7 @@
 #include <game/enemies/dog_enemy.hpp>
 #include <game/enemies/guino_enemy.hpp>
 #include <game/enemies/rat_enemy.hpp>
+#include <game/enemies/silbon_enemy.hpp>
 #include <game/enemies/skeleton_enemy.hpp>
 #include <game/ui/dialogue_box.hpp>
 #include <game/ui/facet_plate.hpp>
@@ -45,6 +46,7 @@ static void initialize(ModuleInitializationLevel level)
     GDREGISTER_RUNTIME_CLASS(RatEnemy);
     GDREGISTER_RUNTIME_CLASS(DogEnemy);
     GDREGISTER_RUNTIME_CLASS(GuinoEnemy);
+    GDREGISTER_RUNTIME_CLASS(SilbonEnemy);
     GDREGISTER_RUNTIME_CLASS(BoneProjectile);
     GDREGISTER_RUNTIME_CLASS(TrainingDummy);
     GDREGISTER_RUNTIME_CLASS(WeaponTrail);
