@@ -33,6 +33,7 @@ class CombatTarget;
 class DialogueBox;
 class DialogueNpc;
 class GameMenu;
+class LevelTransition;
 class LostLochas;
 class Merchant;
 class ShortcutGate;
@@ -80,6 +81,8 @@ public:
   void set_nearby_merchant(Merchant * merchant);
   void talk_to_merchant();
   void set_nearby_gate(ShortcutGate * gate);
+  void set_nearby_transition(LevelTransition * transition);
+  void save_progress();
   void remember(int id); // Saves a one-time world change, such as an opened gate, as a pickup bit.
   Zone merchant_zone() const;
   bool buy(ItemId item);
@@ -90,6 +93,13 @@ public:
 
   // For a boss: beating it stops inflation in its zone.
   void freeze_inflation(Zone zone);
+
+  // In-game cutscene handoff (e.g., El Silbón's victory sequence).
+  void set_cutscene_active(bool active);
+  bool is_cutscene_active() const { return cutscene_active; }
+  void face_towards(const godot::Vector3 & world_point);
+  DialogueBox * dialogue_box() const { return dialogue; }
+  godot::Camera3D * player_camera() const { return camera; }
 
   // Called by the machete in the air.
   void throw_hit(CombatTarget * target, const godot::Vector3 & point);
@@ -208,9 +218,12 @@ private:
   DialogueNpc * nearby_npc = nullptr;
   Merchant * nearby_merchant = nullptr;
   ShortcutGate * nearby_gate = nullptr;
+  LevelTransition * nearby_transition = nullptr;
   LostLochas * dropped_lochas = nullptr;
   godot::Node3D * dialogue_npc = nullptr;
   bool dialogue_npc_speaks = true;
+  bool cutscene_active = false;
+  uint64_t cutscene_closed_frame = 0;
   float saved_camera_yaw = 0.f;
   float saved_camera_pitch = -0.2f;
   float dialogue_exit_blend = 0.f;

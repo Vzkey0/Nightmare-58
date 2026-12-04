@@ -6,6 +6,7 @@
 #include <game/weapons/weapon_trail.hpp>
 #include <game/world/chapel.hpp>
 #include <game/npcs/dialogue_npc.hpp>
+#include <game/world/level_transition.hpp>
 #include <game/world/lost_lochas.hpp>
 #include <game/npcs/merchant.hpp>
 #include <game/world/shortcut_gate.hpp>
@@ -303,7 +304,7 @@ void PlayerController::_unhandled_input(const Ref<InputEvent> & event)
   Input * input = Input::get_singleton();
   const bool captured = input->get_mouse_mode() == Input::MOUSE_MODE_CAPTURED;
 
-  if (dialogue != nullptr && dialogue->holds_input())
+  if (cutscene_active || (dialogue != nullptr && dialogue->holds_input()))
     return;
 
   if (event->is_action_pressed("pause"))
@@ -338,7 +339,8 @@ void PlayerController::_physics_process(double delta_time)
   Input * input = Input::get_singleton();
 
   // The world keeps going behind a menu or dialogue, as in the souls games; only the player stops.
-  const bool free_hands = !menu->holds_input() && !dialogue->holds_input();
+  const bool cutscene_holding = cutscene_active || Engine::get_singleton()->get_physics_frames() <= cutscene_closed_frame + 1;
+  const bool free_hands = !menu->holds_input() && !dialogue->holds_input() && !cutscene_holding;
   const Vector2 stick = free_hands ? input->get_vector(move_left, move_right, move_forward, move_back) : Vector2();
   const Vector3 wish = Vector3(stick.x, 0, stick.y).rotated(UP, camera_yaw);
   const bool wants_to_move = wish.length_squared() > 0.01f;
@@ -361,7 +363,8 @@ void PlayerController::_physics_process(double delta_time)
     read_item_input();
   }
 
-  update_lock(delta);
+  if (!cutscene_active)
+    update_lock(delta);
   turns.update(delta);
   update_progress(delta);
   update_coat(delta);
@@ -647,7 +650,7 @@ void PlayerController::end_hitstop()
 
 void PlayerController::take_hit(int raw_damage, const Vector3 & attacker)
 {
-  if (actions.invulnerable())
+  if (actions.invulnerable() || cutscene_active)
     return;
   const int damage = Math::round(raw_damage * rage.damage_taken_scale());
   if (save.has_skill(MacheteSkill::RAGE))
@@ -732,6 +735,8 @@ void PlayerController::refresh_prompt()
     prompt_label->set_text("E  Bachaquero");
   else if (nearby_gate != nullptr)
     prompt_label->set_text(nearby_gate->openable_by(this) ? String::utf8("E  Abrir portón") : String::utf8("Cerrado por el otro lado"));
+  else if (nearby_transition != nullptr)
+    prompt_label->set_text(nearby_transition->get_prompt_text());
   else
     prompt_label->set_text("");
 }
@@ -758,6 +763,17 @@ void PlayerController::set_nearby_gate(ShortcutGate * gate)
 {
   nearby_gate = gate;
   refresh_prompt();
+}
+
+void PlayerController::set_nearby_transition(LevelTransition * transition)
+{
+  nearby_transition = transition;
+  refresh_prompt();
+}
+
+void PlayerController::save_progress()
+{
+  SaveFile::write(save);
 }
 
 void PlayerController::begin_dialogue_camera(Node3D * npc)
@@ -988,6 +1004,35 @@ void PlayerController::freeze_inflation(Zone zone)
   SaveFile::write(save);
 }
 
+void PlayerController::set_cutscene_active(bool active)
+{
+  if (cutscene_active == active)
+    return;
+  cutscene_active = active;
+  if (active)
+  {
+    release_lock();
+    drop_thrown_machete();
+    set_velocity(Vector3());
+    end_hitstop();
+  }
+  else
+  {
+    cutscene_closed_frame = Engine::get_singleton()->get_physics_frames();
+    if (camera != nullptr)
+      camera->make_current();
+    Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_CAPTURED);
+    refresh_hud();
+  }
+}
+
+void PlayerController::face_towards(const Vector3 & world_point)
+{
+  const Vector3 offset = (world_point - get_global_position()).slide(UP);
+  if (offset.length_squared() > 0.001f)
+    target_yaw = Math::atan2(offset.x, offset.z);
+}
+
 void PlayerController::apply_stats()
 {
   health.set_maximum(save.stats().max_health());
@@ -1065,6 +1110,8 @@ void PlayerController::read_item_input()
   }
   else if (input->is_action_just_pressed(interact_input) && nearby_gate != nullptr && alive)
     nearby_gate->open(*this);
+  else if (input->is_action_just_pressed(interact_input) && nearby_transition != nullptr && alive)
+    nearby_transition->trigger(*this);
 
   const ItemId item = save.quick_slots().current();
   if (input->is_action_just_pressed(use_item_input) && item != NO_ITEM && save.inventory().count(item) > 0)
@@ -1384,7 +1431,7 @@ void PlayerController::update_hud(float delta)
       rage_bar->set_fill_color(rage.full() ? RAGE_FULL.lerp(Color(1, 0.9f, 0.5f), throb) : RAGE_FILLING);
   }
 
-  const bool in_dialogue = dialogue->is_open();
+  const bool in_dialogue = dialogue->is_open() || cutscene_active;
   const bool hud_busy = menu->is_open() || in_dialogue;
   if (!menu->is_open())
     hud_panel->set_visible(!in_dialogue);
