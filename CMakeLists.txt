@@ -81,6 +81,7 @@ add_library(nightmare58_ext SHARED
   src/game/ui/stat_bar.cpp
   src/game/enemies/training_dummy.cpp
   src/game/weapons/weapon_trail.cpp
+  src/game/world/boss_arena_trigger.cpp
   src/game/world/chapel.cpp
   src/game/npcs/dialogue_npc.cpp
   src/game/npcs/merchant.cpp

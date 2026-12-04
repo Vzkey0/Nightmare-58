@@ -22,6 +22,7 @@
 #include <game/ui/title_screen.hpp>
 #include <game/enemies/training_dummy.hpp>
 #include <game/weapons/weapon_trail.hpp>
+#include <game/world/boss_arena_trigger.hpp>
 #include <game/world/chapel.hpp>
 #include <game/npcs/dialogue_npc.hpp>
 #include <game/npcs/merchant.hpp>
@@ -57,6 +58,7 @@ static void initialize(ModuleInitializationLevel level)
     GDREGISTER_RUNTIME_CLASS(KeyButton);
     GDREGISTER_RUNTIME_CLASS(SkillTreeView);
     GDREGISTER_RUNTIME_CLASS(TitleScreen);
+    GDREGISTER_RUNTIME_CLASS(BossArenaTrigger);
     GDREGISTER_RUNTIME_CLASS(Chapel);
     GDREGISTER_RUNTIME_CLASS(DialogueNpc);
     GDREGISTER_RUNTIME_CLASS(Merchant);
