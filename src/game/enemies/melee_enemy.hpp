@@ -4,7 +4,9 @@
 #include <godot_cpp/classes/animation_player.hpp>
 #include <godot_cpp/classes/audio_stream_player.hpp>
 #include <godot_cpp/classes/cpu_particles3d.hpp>
+#include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/navigation_agent3d.hpp>
+#include <godot_cpp/classes/polygon2d.hpp>
 #include <godot_cpp/classes/shape_cast3d.hpp>
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/variant/string_name.hpp>
@@ -17,6 +19,7 @@
 #include "combat_target.hpp"
 
 class PlayerController;
+class StatBar;
 
 // What sets one melee enemy apart from another; the rest of how they fight is shared.
 struct MeleeProfile
@@ -82,6 +85,8 @@ private:
   void sense();
   void notice();
   void enrage();
+  void update_boss_hud(bool animate);
+  void animate_boss_entrance();
   bool beaten() const;
   bool sees_player() const;
   void start_attack(const Decision & decision);
@@ -113,8 +118,14 @@ private:
   static constexpr int HITBOX_COUNT = 5;
   godot::ShapeCast3D * hitboxes[HITBOX_COUNT] = {};
   godot::CPUParticles3D * dust = nullptr; // Raised by the slam.
+  godot::CPUParticles3D * fury_aura = nullptr; // Boss fiery rib embers when enraged.
   godot::AudioStreamPlayer * swing_sound = nullptr;
   godot::NavigationAgent3D * navigator = nullptr;
+  StatBar * boss_bar = nullptr;
+  godot::Label * boss_name_label = nullptr;
+  godot::Label * boss_epithet_label = nullptr;
+  godot::Label * boss_phase_label = nullptr;
+  godot::Polygon2D * boss_crest_rule = nullptr;
   godot::Ref<godot::StandardMaterial3D> eyes; // Local: each one's eyes flare on their own.
   godot::Ref<godot::StandardMaterial3D> core; // A boss's ribs, lit by its fury.
 
@@ -144,6 +155,7 @@ private:
   float applied_slow = 1.f; // The chill already folded into the clip speed.
   bool wandering = false;
   bool enraged = false;
+  float hud_clock = 0.f;
   int struck_window = -1; // The blow of the current attack that already hit.
   int player_respawns = 0;
 

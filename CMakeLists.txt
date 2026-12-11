@@ -90,6 +90,7 @@ add_library(nightmare58_ext SHARED
   src/game/world/lost_lochas.cpp
   src/game/world/music_manager.cpp
   src/game/world/opening_cutscene.cpp
+  src/game/world/combat_profile_file.cpp
   src/game/world/vfx_helper.cpp
   src/game/world/save_file.cpp)
 target_include_directories(nightmare58_ext PRIVATE src)
