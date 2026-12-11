@@ -2,6 +2,7 @@
 
 #include <heap.hpp>
 
+#include <core/ai/combat_profile.hpp>
 #include <core/ai/enemy_actions.hpp>
 
 enum class SilbonPhase
@@ -81,6 +82,13 @@ public:
   EnemyAction select_attack(float distance);
   void commit_attack(EnemyAction action);
 
+  // Applies adaptive priority bonuses computed from the player's CombatProfile.
+  void apply_profile(const CombatProfile & profile);
+  void clear_adaptation();
+  float adaptive_bonus_for(EnemyAction action) const;
+  float priority_for(EnemyAction action, float distance) const;
+  const CombatAnalysis & current_analysis() const { return analysis; }
+
   SilbonPhase phase() const { return current_phase; }
   float cooldown_remaining(EnemyAction action) const;
   EnemyAction last_used() const { return last_attack; }
@@ -97,5 +105,7 @@ private:
   SilbonPhase current_phase = SilbonPhase::Phase1;
   float cooldowns[ATTACK_COUNT] = {};
   float since_used[ATTACK_COUNT] = {};
+  float adaptive_bonus[ATTACK_COUNT] = {};
+  CombatAnalysis analysis;
   EnemyAction last_attack = EnemyAction::None;
 };

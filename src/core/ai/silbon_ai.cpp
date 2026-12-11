@@ -172,6 +172,32 @@ void SilbonAI::commit_attack(EnemyAction action)
   last_attack = action;
 }
 
+void SilbonAI::apply_profile(const CombatProfile & profile)
+{
+  analysis = profile.analyze();
+  for (int i = 0; i < ATTACK_COUNT; ++i)
+    adaptive_bonus[i] = analysis.attack_bonuses[i];
+}
+
+void SilbonAI::clear_adaptation()
+{
+  analysis = CombatAnalysis{};
+  for (int i = 0; i < ATTACK_COUNT; ++i)
+    adaptive_bonus[i] = 0.f;
+}
+
+float SilbonAI::adaptive_bonus_for(EnemyAction action) const
+{
+  const int idx = index_of(action);
+  return idx >= 0 ? adaptive_bonus[idx] : 0.f;
+}
+
+float SilbonAI::priority_for(EnemyAction action, float distance) const
+{
+  const int idx = index_of(action);
+  return idx >= 0 ? score(idx, distance) : 0.f;
+}
+
 float SilbonAI::cooldown_remaining(EnemyAction action) const
 {
   const int idx = index_of(action);
@@ -206,5 +232,5 @@ float SilbonAI::score(int index, float distance) const
   const float dist_fit = span > 0.f ? 1.f - std::fabs(distance - spec.ideal_range) / span : 1.f;
   const float staleness = clampf(since_used[index] * STALENESS_RATE, 0.f, STALENESS_CAP);
   const float repeat = spec.action == last_attack ? REPEAT_PENALTY : 0.f;
-  return spec.base_weight + spec.phase_bonus[phase_idx] + dist_fit * DISTANCE_WEIGHT + staleness - repeat;
+  return spec.base_weight + spec.phase_bonus[phase_idx] + dist_fit * DISTANCE_WEIGHT + staleness - repeat + adaptive_bonus[index];
 }
