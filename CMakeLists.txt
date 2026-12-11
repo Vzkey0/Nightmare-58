@@ -68,6 +68,7 @@ add_library(nightmare58_ext SHARED
   src/game/enemies/guino_enemy.cpp
   src/game/enemies/melee_enemy.cpp
   src/game/enemies/rat_enemy.cpp
+  src/game/enemies/silbon_enemy.cpp
   src/game/enemies/skeleton_enemy.cpp
   src/game/ui/dialogue_box.cpp
   src/game/ui/facet_plate.cpp
@@ -77,13 +78,17 @@ add_library(nightmare58_ext SHARED
   src/game/ui/ui_sounds.cpp
   src/game/ui/game_settings.cpp
   src/game/ui/title_screen.cpp
+  src/game/ui/tutorial_overlay.cpp
+  src/game/ui/combat_profile_overlay.cpp
   src/game/ui/item_slot.cpp
   src/game/ui/stat_bar.cpp
   src/game/enemies/training_dummy.cpp
   src/game/weapons/weapon_trail.cpp
+  src/game/world/boss_arena_trigger.cpp
   src/game/world/chapel.cpp
   src/game/npcs/dialogue_npc.cpp
   src/game/npcs/merchant.cpp
+  src/game/world/level_transition.cpp
   src/game/world/shortcut_gate.cpp
   src/game/weapons/thrown_machete.cpp
   src/game/world/loot_pickup.cpp
@@ -91,8 +96,9 @@ add_library(nightmare58_ext SHARED
   src/game/world/music_manager.cpp
   src/game/world/opening_cutscene.cpp
   src/game/world/combat_profile_file.cpp
-  src/game/world/vfx_helper.cpp
-  src/game/world/save_file.cpp)
+  src/game/world/save_file.cpp
+  src/game/world/silbon_victory_sequence.cpp
+  src/game/world/vfx_helper.cpp)
 target_include_directories(nightmare58_ext PRIVATE src)
 target_link_libraries(nightmare58_ext PRIVATE godot-cpp nightmare58_core)
 get_target_property(GODOT_SUFFIX godot-cpp GODOTCPP_SUFFIX)
