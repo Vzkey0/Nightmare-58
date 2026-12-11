@@ -42,7 +42,6 @@ submódulo de git en `extern/DeSiGNAR`, así que no hay que instalarla aparte.
 - CMake 3.20 o superior
 - Ninja (o [Make](docs/guia.md#compilar-con-make))
 - Git
-- Python 3 (lo usa `godot-cpp` al compilar)
 - [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/), la misma versión para todos
 
 ## Compilar en Windows
@@ -51,7 +50,7 @@ submódulo de git en `extern/DeSiGNAR`, así que no hay que instalarla aparte.
 2. Abre la terminal **MSYS2 UCRT64** e instala las herramientas:
 
    ```bash
-   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python
+   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
    ```
 
 3. En esa misma terminal, clona el repositorio **con** `--recursive` (sin eso
@@ -69,7 +68,7 @@ submódulo de git en `extern/DeSiGNAR`, así que no hay que instalarla aparte.
 
 ```bash
 sudo apt update
-sudo apt install build-essential cmake ninja-build git python3
+sudo apt install build-essential cmake ninja-build git
 git clone --recursive https://github.com/Vzkey0/Nightmare-58.git
 cd Nightmare-58
 cmake -S . -B build -G Ninja

@@ -18,7 +18,6 @@ subir cambios.
 | GCC o Clang | Compilador de C++ | Convertir nuestro código en la librería que carga Godot |
 | CMake | Organiza la compilación | Saber qué compilar y con qué dependencias |
 | Ninja | Ejecuta la compilación | Compilar rápido y solo lo que cambió |
-| Python 3 | Lo usa `godot-cpp` al compilar | Generar el código que conecta C++ con Godot |
 | GitHub CLI (`gh`) | Inicia sesión en GitHub | Hacer `git push` sin configurar tokens a mano |
 | Editor de código, como VS Code | Escribir C++ | Editar `src/` y `tests/` |
 | Blender (solo quien haga modelos) | Modelado y animación | Crear modelos low poly |
@@ -46,7 +45,7 @@ descarga con `--recursive`. No se instalan aparte y no se modifican.
 3. Instala las herramientas:
 
    ```bash
-   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-github-cli
+   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-github-cli
    ```
 
 En Windows, todos los comandos de esta guía se ejecutan en **MSYS2 UCRT64**.
@@ -58,7 +57,7 @@ sudo apt update
 ```
 
 ```bash
-sudo apt install -y build-essential cmake ninja-build git python3 gh
+sudo apt install -y build-essential cmake ninja-build git gh
 ```
 
 ### macOS
@@ -68,7 +67,7 @@ xcode-select --install
 ```
 
 ```bash
-brew install cmake ninja git python gh
+brew install cmake ninja git gh
 ```
 
 ## 2. Configurar Git (una sola vez)

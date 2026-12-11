@@ -179,9 +179,7 @@ docs/          PDD, convenciones y justificaciones.
 
 ## 8. Estilo de código
 
-**El juego va solo en C++.** No se usa GDScript para la lógica. Python se permite
-únicamente en los scripts de arte de `art/`, que corren en Blender y no forman parte
-del juego.
+**El juego va solo en C++.** No se usa GDScript para la lógica.
 
 **Todo el código va en inglés, siempre:** carpetas, archivos, clases, funciones,
 variables, comentarios y nombres de escenas y recursos. La documentación de `docs/`,
