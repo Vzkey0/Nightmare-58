@@ -3,6 +3,7 @@
 #include "key_button.hpp"
 #include "game_settings.hpp"
 #include "ui_sounds.hpp"
+#include <game/world/music_manager.hpp>
 #include <game/world/save_file.hpp>
 
 #include <godot_cpp/classes/animation_player.hpp>
@@ -21,7 +22,9 @@ using namespace godot;
 namespace
 {
 const char * const GAME_SCENE = "res://scenes/levels/avenue.tscn";
+const char * const LLANO_SCENE = "res://scenes/levels/llano.tscn";
 const char * const OPENING_SCENE = "res://scenes/levels/opening.tscn"; // Only a new game sees it.
+constexpr int LLANO_CHAPEL_ID = 1;
 const Vector2 STAGE_SIZE(1920.f, 1080.f);
 constexpr int NO_ROW = -1;
 constexpr float FADE_TIME = 2.2f;
@@ -51,6 +54,8 @@ String text(const char * value)
 void TitleScreen::_ready()
 {
   GameSettings::load();
+  MusicManager::stop_ambience(this, 0.8f);
+  MusicManager::play_zone(this, "res://audio/music/title_theme.ogg", -9.5f, 1.8f);
   stage = get_node<Control>("Stage");
   sheet = get_node<Control>("Stage/Sheet");
   rows = get_node<VBoxContainer>("Stage/Sheet/Rows");
@@ -62,7 +67,7 @@ void TitleScreen::_ready()
   camera = get_node<Camera3D>("../../Camera");
 
   name_field->connect("text_submitted", callable_mp(this, &TitleScreen::on_name_submitted));
-  Object::cast_to<AnimationPlayer>(get_node<Node>("../../Hero")->find_child("AnimationPlayer", true, false))->play("idle");
+  Object::cast_to<AnimationPlayer>(get_node<Node>("../../Hero")->find_child("AnimationPlayer", true, false))->play("title_idle");
   Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_VISIBLE);
 
   count_saved_games();
@@ -246,6 +251,8 @@ bool TitleScreen::handle_mouse(const Ref<InputEvent> & event)
   {
     if (menu.screen() != MenuScreen::Options)
       accept();
+    else if (GameSettings::is_toggle(row))
+      adjust_option(1);
     else if (const int direction = GameSettings::click_direction(Object::cast_to<Control>(rows->get_child(row))->get_global_rect(), mouse->get_position().x))
       adjust_option(direction);
   }
@@ -280,6 +287,8 @@ void TitleScreen::accept()
       accept_confirm();
       break;
     case MenuScreen::Options:
+      if (GameSettings::is_toggle(menu.cursor()))
+        adjust_option(1);
       break;
     default:
       accept_main();
@@ -384,7 +393,11 @@ void TitleScreen::on_name_submitted(const String & name)
 void TitleScreen::start_game()
 {
   SaveFile::select(chosen_slot);
-  enter_game(GAME_SCENE);
+  PlayerProgress saved;
+  if (SaveFile::read_slot(chosen_slot, saved) && saved.chapel() == LLANO_CHAPEL_ID)
+    enter_game(LLANO_SCENE);
+  else
+    enter_game(GAME_SCENE);
 }
 
 // Deferred: changing now takes this node out of the tree while it still handles the key.
