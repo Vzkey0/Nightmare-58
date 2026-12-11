@@ -2,7 +2,6 @@
 
 [ext_resource type="PackedScene" path="res://models/environments/avenue.glb" id="1_avenue"]
 [ext_resource type="PackedScene" path="res://scenes/player/player.tscn" id="2_player"]
-[ext_resource type="PackedScene" path="res://scenes/levels/avenue_markers.tscn" id="3_markers"]
 [ext_resource type="PackedScene" path="res://scenes/enemies/skeleton_enemy.tscn" id="4_skeleton"]
 [ext_resource type="PackedScene" path="res://scenes/world/chapel.tscn" id="5_chapel"]
 [ext_resource type="PackedScene" path="res://scenes/world/loot_pickup.tscn" id="6_pickup"]
@@ -17,10 +16,10 @@
 [ext_resource type="PackedScene" path="res://scenes/npcs/priest.tscn" id="15_priest"]
 
 [sub_resource type="ProceduralSkyMaterial" id="sky_material"]
-sky_top_color = Color(0.09, 0.1, 0.13, 1)
-sky_horizon_color = Color(0.27, 0.29, 0.33, 1)
-ground_bottom_color = Color(0.04, 0.05, 0.06, 1)
-ground_horizon_color = Color(0.27, 0.29, 0.33, 1)
+sky_top_color = Color(0.08, 0.1, 0.15, 1)
+sky_horizon_color = Color(0.28, 0.31, 0.37, 1)
+ground_bottom_color = Color(0.04, 0.05, 0.07, 1)
+ground_horizon_color = Color(0.26, 0.29, 0.35, 1)
 sun_angle_max = 0.0
 
 [sub_resource type="Sky" id="sky"]
@@ -30,23 +29,23 @@ sky_material = SubResource("sky_material")
 background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 3
-ambient_light_color = Color(0.72, 0.75, 0.8, 1)
-ambient_light_energy = 0.55
+ambient_light_color = Color(0.7, 0.76, 0.85, 1)
+ambient_light_energy = 0.54
 tonemap_mode = 4
 glow_enabled = true
-glow_intensity = 0.6
-glow_bloom = 0.05
+glow_intensity = 0.65
+glow_bloom = 0.06
 fog_enabled = true
-fog_light_color = Color(0.34, 0.35, 0.37, 1)
-fog_density = 0.011
-fog_sky_affect = 0.2
+fog_light_color = Color(0.32, 0.35, 0.4, 1)
+fog_density = 0.0095
+fog_sky_affect = 0.24
 adjustment_enabled = true
-adjustment_contrast = 1.1
-adjustment_saturation = 1.05
+adjustment_contrast = 1.12
+adjustment_saturation = 1.07
 
 [sub_resource type="ParticleProcessMaterial" id="rain_process"]
 emission_shape = 3
-emission_box_extents = Vector3(30, 1, 40)
+emission_box_extents = Vector3(22, 1, 26)
 direction = Vector3(0.05, -1, 0.02)
 spread = 1.0
 initial_velocity_min = 26.0
@@ -55,7 +54,7 @@ initial_velocity_max = 32.0
 [sub_resource type="StandardMaterial3D" id="rain_material"]
 transparency = 1
 shading_mode = 0
-albedo_color = Color(0.78, 0.85, 0.95, 0.36)
+albedo_color = Color(0.78, 0.86, 0.96, 0.34)
 billboard_mode = 3
 billboard_keep_scale = true
 particles_anim_h_frames = 1
@@ -64,7 +63,10 @@ particles_anim_loop = false
 
 [sub_resource type="QuadMesh" id="rain_mesh"]
 material = SubResource("rain_material")
-size = Vector2(0.014, 0.75)
+size = Vector2(0.016, 0.85)
+
+[sub_resource type="BoxShape3D" id="llano_exit_shape"]
+size = Vector3(3.6, 3.0, 5.2)
 
 [node name="Avenue" type="Node3D" unique_id=1986195629]
 
@@ -108,11 +110,30 @@ ambient_color = Color(0.13, 0.14, 0.17, 1)
 [node name="ChapelLamp" type="OmniLight3D" parent="." unique_id=1944530389]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 150.45, 6.5, -112)
 light_color = Color(1, 0.78, 0.5, 1)
-light_energy = 1.4
+light_energy = 1.45
 light_specular = 0.0
-omni_range = 13.0
+omni_range = 14.0
 
-[node name="Markers" type="Node3D" parent="." unique_id=1230295729 instance=ExtResource("3_markers")]
+[node name="StoreLamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 17.5, 3.2, -98.2)
+light_color = Color(0.92, 0.96, 0.82, 1)
+light_energy = 1.15
+light_specular = 0.0
+omni_range = 11.0
+
+[node name="AlleyShrineLamp" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 56.0, 1.35, -123.6)
+light_color = Color(1, 0.72, 0.38, 1)
+light_energy = 1.1
+light_specular = 0.0
+omni_range = 7.5
+
+[node name="CathedralLantern" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 303.5, 4.4, -115.0)
+light_color = Color(1, 0.8, 0.54, 1)
+light_energy = 1.35
+light_specular = 0.0
+omni_range = 14.0
 
 [node name="ShortcutGate" type="ShortcutGate" parent="." unique_id=734608323 instance=ExtResource("13_gate")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 130, 0, -94.5)
@@ -128,15 +149,15 @@ collision_layer = 2
 collision_mask = 9
 
 [node name="Rain" type="GPUParticles3D" parent="Player" unique_id=535419214]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 26, 0)
-amount = 9000
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0)
+amount = 3200
 preprocess = 1.0
-visibility_aabb = AABB(-40, -30, -50, 80, 34, 100)
+visibility_aabb = AABB(-28, -28, -32, 56, 32, 64)
 process_material = SubResource("rain_process")
 draw_pass_1 = SubResource("rain_mesh")
 
 [node name="CrashSkeleton" type="SkeletonEnemy" parent="." groups=["unholy"] instance=ExtResource("4_skeleton")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7, 0.1, 26.5)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -4.8, 0.1, 14)
 collision_layer = 12
 collision_mask = 11
 
@@ -339,3 +360,20 @@ pickup_id = 6
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 95.5, 1.05, -122.35)
 collision_layer = 0
 collision_mask = 2
+
+[node name="LlanoExit" type="LevelTransition" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 309.8, 1.5, -115.0)
+collision_layer = 0
+collision_mask = 2
+target_scene = "res://scenes/levels/llano.tscn"
+prompt_text = "E  Avanzar hacia El Llano"
+
+[node name="Shape" type="CollisionShape3D" parent="LlanoExit"]
+shape = SubResource("llano_exit_shape")
+
+[node name="ExitLight" type="OmniLight3D" parent="LlanoExit"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4, 1.1, 0)
+light_color = Color(0.95, 0.8, 0.52, 1)
+light_energy = 1.4
+light_specular = 0.0
+omni_range = 10.0
