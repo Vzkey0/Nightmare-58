@@ -17,6 +17,7 @@ struct DialogueLine
   godot::String speaker; // Empty or "P" uses the player's chosen name; any other string is an NPC name.
   godot::String text;
   bool npc_speaks = true;
+  bool caption = false;  // Centered italic ambient/sound caption without speaker prefix or key clicks.
 };
 
 // Minimalist bottom-screen cinematic subtitles with typewriter audio and a KeyButton prompt.
@@ -39,7 +40,8 @@ public:
     const std::vector<DialogueLine> & lines,
     const godot::String & player_name,
     std::function<void(bool)> on_speaker_change = nullptr,
-    std::function<void()> on_complete = nullptr);
+    std::function<void()> on_complete = nullptr,
+    std::function<void(int)> on_line_change = nullptr);
 
   void close();
 
@@ -56,10 +58,12 @@ private:
   godot::String protagonist_name;
   std::function<void(bool)> speaker_callback;
   std::function<void()> complete_callback;
+  std::function<void(int)> line_callback;
 
   int index = 0;
   bool open_state = false;
   bool typing = false;
+  bool quiet = false;
   float typed = 0.f;
   float key_wait = 0.f;
   uint64_t closed_frame = 0;
