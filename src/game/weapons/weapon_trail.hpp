@@ -17,10 +17,11 @@ public:
   void _process(double delta) override;
 
   void add_sample(const godot::Vector3 & base, const godot::Vector3 & tip);
+  void set_tint(const godot::Color & color) { tint = color; }
 
 private:
   static constexpr int SAMPLES = 20;
-  static constexpr float LIFETIME = 0.2f;
+  static constexpr float LIFETIME = 0.22f;
   static constexpr float MAX_GAP = 0.05f; // Older than this next to a neighbour: another swing.
 
   struct Sample
@@ -32,5 +33,6 @@ private:
 
   Sample samples[SAMPLES];
   int newest = 0;
+  godot::Color tint{1.f, 0.92f, 0.72f, 1.f};
   godot::Ref<godot::ImmediateMesh> ribbon;
 };

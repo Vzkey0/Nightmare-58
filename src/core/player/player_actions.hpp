@@ -67,6 +67,7 @@ public:
   // The caller plays the clip: these interrupt anything, and drop what was queued.
   void hurt() { interrupt(PlayerAction::Hurt); }
   void die() { interrupt(PlayerAction::Dead); }
+  void cancel() { interrupt(PlayerAction::None); }
   void revive();
 
   // While the machete flies, any press that needs it is dropped: there is nothing to swing.

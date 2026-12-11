@@ -120,6 +120,7 @@ public:
   int recover();
 
   void rest(int chapel);
+  void set_chapel(int chapel) { last_chapel = chapel; }
   void refill_coffee() { items.set(ItemCatalog::COFFEE, coffee_limit); }
 
   // A false id from a scene is simply not remembered.

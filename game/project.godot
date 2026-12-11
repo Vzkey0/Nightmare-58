@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.7")
 [autoload]
 
 UiSounds="*res://scenes/ui/ui_sounds.tscn"
+MusicManager="*res://scenes/world/music_manager.tscn"
 
 [gui]
 

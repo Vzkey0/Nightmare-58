@@ -28,6 +28,7 @@ add_library(nightmare58_core STATIC
   src/core/progression/player_progress.cpp
   src/core/progression/skill_tree.cpp
   src/core/ai/behavior_tree.cpp
+  src/core/ai/combat_profile.cpp
   src/core/ai/enemy_actions.cpp
   src/core/ai/silbon_ai.cpp
   src/core/player/player_actions.cpp)
@@ -87,7 +88,10 @@ add_library(nightmare58_ext SHARED
   src/game/weapons/thrown_machete.cpp
   src/game/world/loot_pickup.cpp
   src/game/world/lost_lochas.cpp
+  src/game/world/music_manager.cpp
   src/game/world/opening_cutscene.cpp
+  src/game/world/combat_profile_file.cpp
+  src/game/world/vfx_helper.cpp
   src/game/world/save_file.cpp)
 target_include_directories(nightmare58_ext PRIVATE src)
 target_link_libraries(nightmare58_ext PRIVATE godot-cpp nightmare58_core)

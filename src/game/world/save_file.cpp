@@ -1,4 +1,5 @@
 #include "save_file.hpp"
+#include "combat_profile_file.hpp"
 
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/file_access.hpp>
@@ -57,6 +58,7 @@ bool SaveFile::exists(int slot)
 void SaveFile::erase(int slot)
 {
   DirAccess::remove_absolute(slot_path(slot));
+  CombatProfileFile::erase_slot(slot);
 }
 
 bool SaveFile::write(const PlayerProgress & progress)

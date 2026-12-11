@@ -6,6 +6,7 @@
 
 #include <core/ai/attack_turns.hpp>
 #include <core/ai/behavior_tree.hpp>
+#include <core/ai/combat_profile.hpp>
 #include <core/ai/enemy_actions.hpp>
 #include <core/ai/silbon_ai.hpp>
 #include <core/combat/distance.hpp>
@@ -1773,6 +1774,91 @@ static void test_silbon_heap_selection()
   assert(SilbonAI::inverted_whistle_db(15.f) < SilbonAI::inverted_whistle_db(26.f));
 }
 
+static void test_combat_profile_adaptation()
+{
+  // Empty / early profile stays Balanced with zero bonuses.
+  CombatProfile fresh;
+  const CombatAnalysis fresh_res = fresh.analyze();
+  assert(fresh_res.style == CombatStyle::Balanced);
+  assert(fresh_res.confidence == 0.f);
+  for (int i = 0; i < CombatProfile::SILBON_ATTACK_COUNT; ++i)
+    assert(fresh_res.attack_bonuses[i] == 0.f);
+
+  // Dodge-reliant player -> detected as DodgeReliant, SackSweep outranks SackSlam at close range in Phase 1.
+  CombatProfile dodger;
+  for (int i = 0; i < 10; ++i)
+    dodger.record_light_attack();
+  for (int i = 0; i < 24; ++i)
+    dodger.record_dodge();
+  const CombatAnalysis dodger_res = dodger.analyze();
+  assert(dodger_res.style == CombatStyle::DodgeReliant);
+  assert(dodger_res.confidence > 0.8f);
+
+  SilbonAI ai_dodge;
+  ai_dodge.apply_profile(dodger);
+  assert(ai_dodge.adaptive_bonus_for(EnemyAction::SackSweep) > ai_dodge.adaptive_bonus_for(EnemyAction::SackSlam));
+  assert(ai_dodge.select_attack(3.2f) == EnemyAction::SackSweep);
+  // Variety still holds: committing SackSweep puts it on cooldown so the next pick rotates cleanly.
+  ai_dodge.commit_attack(EnemyAction::SackSweep);
+  const EnemyAction next_dodge = ai_dodge.select_attack(3.2f);
+  assert(next_dodge != EnemyAction::SackSweep && next_dodge != EnemyAction::None);
+
+  // Heavy-committal player -> detected as HeavyCommittal, prioritizes SackSlam.
+  CombatProfile heavy;
+  for (int i = 0; i < 6; ++i)
+    heavy.record_light_attack();
+  for (int i = 0; i < 18; ++i)
+    heavy.record_heavy_attack();
+  for (int i = 0; i < 6; ++i)
+    heavy.record_dodge();
+  assert(heavy.analyze().style == CombatStyle::HeavyCommittal);
+  SilbonAI ai_heavy;
+  ai_heavy.apply_profile(heavy);
+  assert(ai_heavy.select_attack(3.2f) == EnemyAction::SackSlam);
+
+  // Light spammer -> detected as LightSpammer, boosts SilbonRake strongly over baseline at close range.
+  CombatProfile spammer;
+  for (int i = 0; i < 24; ++i)
+    spammer.record_light_attack();
+  for (int i = 0; i < 8; ++i)
+    spammer.record_combo_finisher();
+  for (int i = 0; i < 4; ++i)
+    spammer.record_dodge();
+  for (int i = 0; i < 10; ++i)
+    spammer.record_combat_distance(2.4f);
+  assert(spammer.analyze().style == CombatStyle::LightSpammer);
+  SilbonAI ai_spam;
+  ai_spam.apply_profile(spammer);
+  assert(ai_spam.adaptive_bonus_for(EnemyAction::SilbonRake) > 15.f);
+  assert(ai_spam.select_attack(2.7f) == EnemyAction::SilbonRake);
+
+  // Kiter -> detected as Kiter, boosts BoneThrow & SilbonLunge while respecting Phase 1 locks.
+  CombatProfile kiter;
+  for (int i = 0; i < 8; ++i)
+    kiter.record_light_attack();
+  for (int i = 0; i < 14; ++i)
+    kiter.record_machete_throw();
+  for (int i = 0; i < 8; ++i)
+    kiter.record_dodge();
+  for (int i = 0; i < 12; ++i)
+    kiter.record_combat_distance(9.5f);
+  const CombatAnalysis kiter_res = kiter.analyze();
+  assert(kiter_res.style == CombatStyle::Kiter);
+  SilbonAI ai_kite;
+  ai_kite.apply_profile(kiter);
+  assert(ai_kite.adaptive_bonus_for(EnemyAction::BoneThrow) > 15.f);
+  assert(ai_kite.adaptive_bonus_for(EnemyAction::SilbonLunge) > 15.f);
+  assert(ai_kite.select_attack(8.0f) == EnemyAction::BoneThrow || ai_kite.select_attack(8.0f) == EnemyAction::SilbonLunge);
+  // Still never unlocks Flurry or Scream in Phase 1.
+  const EnemyAction p1_close = ai_kite.select_attack(3.0f);
+  assert(p1_close != EnemyAction::Flurry && p1_close != EnemyAction::Scream);
+
+  // Silbón attack audit counter increments accurately.
+  kiter.record_silbon_attack(EnemyAction::BoneThrow);
+  kiter.record_silbon_attack(EnemyAction::BoneThrow);
+  assert(kiter.silbon_attacks_used[CombatProfile::silbon_attack_index(EnemyAction::BoneThrow)] == 2);
+}
+
 int main()
 {
   assert(classify_distance(2.f, 3.f, 8.f) == DistanceRange::Near);
@@ -1792,6 +1878,7 @@ int main()
   test_silbon_timings();
   test_silbon_phases();
   test_silbon_heap_selection();
+  test_combat_profile_adaptation();
   test_player_action_lifetime();
   test_player_action_buffer();
   test_player_dodge_cancel();

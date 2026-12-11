@@ -1,16 +1,21 @@
 #include "melee_enemy.hpp"
 #include "entity_distance.hpp"
 #include <game/player/player_controller.hpp>
+#include <game/ui/stat_bar.hpp>
 
 #include <game/world/loot_pickup.hpp>
+#include <game/world/music_manager.hpp>
+#include <game/world/vfx_helper.hpp>
 
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
+#include <godot_cpp/classes/property_tweener.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
+#include <godot_cpp/classes/tween.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/core/math.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -79,6 +84,8 @@ constexpr float CORE_ENERGY = 4.f;
 constexpr float BLEND_MOVE = 0.2f;
 constexpr float BLEND_ACTION = 0.1f;
 constexpr float MIN_STRIDE = 0.15f;
+constexpr float MIN_STRIDE_SCALE = 0.55f;
+constexpr float MAX_STRIDE_SCALE = 1.6f;
 
 constexpr MeleeProfile NO_PROFILE{};
 
@@ -159,6 +166,29 @@ void MeleeEnemy::_ready()
   dust = Object::cast_to<CPUParticles3D>(get_node_or_null(NodePath(skeleton + String("Slam/Dust"))));
   swing_sound = get_node<AudioStreamPlayer>("Swing");
   navigator = get_node<NavigationAgent3D>("Navigator");
+  if (profile.boss)
+  {
+    boss_bar = Object::cast_to<StatBar>(get_node_or_null("BarLayer/HealthBar"));
+    boss_name_label = Object::cast_to<Label>(get_node_or_null("BarLayer/HealthBar/Name"));
+    boss_epithet_label = Object::cast_to<Label>(get_node_or_null("BarLayer/HealthBar/Epithet"));
+    boss_phase_label = Object::cast_to<Label>(get_node_or_null("BarLayer/HealthBar/PhaseLabel"));
+    boss_crest_rule = Object::cast_to<Polygon2D>(get_node_or_null("BarLayer/HealthBar/CrestRule"));
+
+    fury_aura = VfxHelper::create_sprite_particles(
+      VfxHelper::SpriteKind::FlameWisp,
+      Color(1.f, 0.44f, 0.10f, 0.85f),
+      Color(0.52f, 0.08f, 0.04f, 0.f),
+      32,
+      0.72f,
+      1.05f,
+      2.2f,
+      1.6f,
+      true,
+      0.95f);
+    fury_aura->set_position(Vector3(0.f, 1.15f, 0.f));
+    fury_aura->set_emitting(false);
+    add_child(fury_aura);
+  }
   spawn_point = last_seen = get_global_position();
 
   // Placed with a rotation in the scene, which moves to the model as with the player.
@@ -192,6 +222,7 @@ void MeleeEnemy::_ready()
   circle_gap = UtilityFunctions::randf_range(profile.circle_gap_min, profile.circle_gap_max);
   circle_side = UtilityFunctions::randf() < 0.5f ? -1.f : 1.f;
   wander_time = UtilityFunctions::randf_range(0.f, WANDER_PAUSE_MAX);
+  update_boss_hud(false);
   play(idle_clip, 0.f);
   animator->seek(UtilityFunctions::randf_range(0.f, 4.f));
   if (beaten())
@@ -205,9 +236,19 @@ void MeleeEnemy::_exit_tree()
 
 void MeleeEnemy::_process(double delta)
 {
-  update_health_bar(static_cast<float>(delta));
+  const float dt = static_cast<float>(delta);
+  hud_clock += dt;
+  update_health_bar(dt);
   if (eyes.is_valid())
     eyes->set_emission_energy_multiplier(actions.winding_up() ? EYE_FLARE : EYE_REST);
+  if (profile.boss && fighting && !health.dead() && enraged)
+  {
+    const float pulse = 0.5f + 0.5f * Math::sin(hud_clock * 5.6f);
+    if (boss_name_label != nullptr)
+      boss_name_label->add_theme_color_override("font_color", Color(1.f, 0.86f - pulse * 0.24f, 0.62f - pulse * 0.26f, 1.f));
+    if (boss_crest_rule != nullptr)
+      boss_crest_rule->set_color(Color(1.f, 0.28f + pulse * 0.20f, 0.08f + pulse * 0.06f, 0.98f));
+  }
 }
 
 void MeleeEnemy::_physics_process(double delta_time)
@@ -262,9 +303,52 @@ void MeleeEnemy::_physics_process(double delta_time)
     const int window = actions.window();
     if (window >= 0 && EnemyActions::window_at(EnemyActions::timing(actions.current()), actions.elapsed() - delta) != window)
     {
-      swing_sound->play();
-      if (dust != nullptr && strikes_with(actions.current()) == SLAM)
-        dust->restart();
+      const int strike = strikes_with(actions.current());
+      const Vector3 fwd = MODEL_FORWARD.rotated(UP, facing_yaw);
+      if (strike == SLAM)
+      {
+        if (profile.boss)
+          MusicManager::play_sfx(this, "res://audio/sfx/guino_quake.ogg", -1.5f, 0.94f, 1.06f);
+        else
+          swing_sound->play();
+        if (dust != nullptr)
+          dust->restart();
+        const Vector3 slam_pos = hitboxes[4] != nullptr ? hitboxes[4]->get_global_position() : (get_global_position() + fwd * 1.8f);
+        const Vector3 ground_pos(slam_pos.x, get_global_position().y, slam_pos.z);
+        const Color slam_col = enraged ? Color(1.f, 0.24f, 0.08f, 0.96f) : Color(1.f, 0.52f, 0.18f, 0.90f);
+        VfxHelper::spawn_ground_slam(this, ground_pos, slam_col, Color(0.46f, 0.38f, 0.32f, 0.78f), enraged ? 5.4f : 4.6f, 0.52f);
+        if (enraged)
+          VfxHelper::spawn_sprite_burst(this, ground_pos + Vector3(0.f, 0.35f, 0.f), VfxHelper::SpriteKind::FlameBurst, Color(1.f, 0.58f, 0.14f, 0.95f), Color(0.65f, 0.10f, 0.04f, 0.f), 22, 6.4f, 0.72f, 0.62f, 1.8f, true, true, 1.8f);
+      }
+      else
+      {
+        swing_sound->play();
+        const Color arc_col = profile.boss
+          ? (enraged ? Color(1.f, 0.26f, 0.08f, 0.96f) : Color(1.f, 0.56f, 0.22f, 0.88f))
+          : Color(0.92f, 0.82f, 0.64f, 0.78f);
+        const Vector3 center = get_global_position() + Vector3(0.f, profile.aim_height * 0.78f, 0.f) + fwd * (profile.boss ? 1.35f : 0.75f);
+        if (strike == TAIL)
+        {
+          VfxHelper::spawn_slash_arc(this, center, facing_yaw, 0.06f, 2.85f, arc_col, VfxHelper::SlashStyle::SackSweep, 0.30f, false);
+          VfxHelper::spawn_sprite_burst(this, get_global_position() + Vector3(0.f, 0.25f, 0.f), VfxHelper::SpriteKind::SmokePuff, Color(0.52f, 0.44f, 0.38f, 0.62f), Color(0.24f, 0.20f, 0.18f, 0.f), 14, 4.2f, 0.65f, 0.62f, -1.2f, false, true, 1.4f);
+        }
+        else if ((strike & PAWS) != 0)
+        {
+          const bool alt = (window % 2) == 1;
+          VfxHelper::spawn_slash_arc(this, center, facing_yaw, alt ? -0.44f : 0.44f, profile.boss ? 2.15f : 1.15f, arc_col, VfxHelper::SlashStyle::ClawRake, 0.24f, alt);
+          if (profile.boss)
+            VfxHelper::spawn_flash_light(this, center, arc_col, enraged ? 2.8f : 1.9f, 6.5f, 0.18f);
+        }
+        else if (actions.current() == EnemyAction::Lunge || actions.current() == EnemyAction::Pounce || actions.current() == EnemyAction::Leap)
+        {
+          VfxHelper::spawn_slash_arc(this, center, facing_yaw, 0.f, profile.boss ? 2.0f : 1.25f, arc_col, VfxHelper::SlashStyle::LungePierce, 0.24f, false);
+        }
+        else
+        {
+          const VfxHelper::SlashStyle st = profile.boss ? VfxHelper::SlashStyle::ClawRake : VfxHelper::SlashStyle::Blade;
+          VfxHelper::spawn_slash_arc(this, center, facing_yaw, 0.25f, profile.boss ? 1.85f : 1.15f, arc_col, st, 0.22f, false);
+        }
+      }
     }
   }
   else if (actions.busy() || alert_time > 0.f)
@@ -290,8 +374,10 @@ void MeleeEnemy::_physics_process(double delta_time)
 void MeleeEnemy::think()
 {
   think_time = THINK_TIME + UtilityFunctions::randf_range(-THINK_JITTER, THINK_JITTER);
+  const bool was_aware = context.aware;
   sense();
-  if (alert_time > 0.f)
+  // Give the enemy its reaction/alert beat to turn toward the player before swinging.
+  if (alert_time > 0.f || (!was_aware && context.aware))
     return;
   if (!enraged && profile.fury_clip != nullptr && context.aware && health.ratio() < BehaviorTree::FURY_HEALTH_RATIO)
   {
@@ -301,6 +387,17 @@ void MeleeEnemy::think()
   const Decision decision = tree.decide(context);
   if (decision.attack_id != BehaviorTree::NO_ATTACK)
   {
+    const Vector3 flat = to_player.slide(UP);
+    const bool aimed = flat.length_squared() < 0.01f ||
+                       flat.normalized().dot(MODEL_FORWARD.rotated(UP, facing_yaw)) >= 0.55f;
+    if (!aimed)
+    {
+      wandering = false;
+      intent = BehaviorAction::Watch;
+      return;
+    }
+    wandering = false;
+    intent = decision.action;
     tree.commit(decision);
     start_attack(decision);
     return;
@@ -385,10 +482,19 @@ void MeleeEnemy::sense()
 // The first look at the player: a pause to react, or first a warning if it has one.
 void MeleeEnemy::notice()
 {
+  wandering = false;
   think_time = UtilityFunctions::randf_range(REACTION_MIN, REACTION_MAX);
+  if (profile.boss)
+  {
+    MusicManager::start_boss(this, "res://audio/music/boss_guino.ogg", -6.5f, 0.7f);
+    MusicManager::play_sfx(this, "res://audio/sfx/guino_roar.ogg", -1.5f, 0.96f, 1.04f);
+    update_boss_hud(false);
+    animate_boss_entrance();
+    VfxHelper::spawn_sonic_rings(this, get_global_position(), Color(1.f, 0.46f, 0.16f, 0.84f), 5.8f, 2, 0.62f);
+    VfxHelper::spawn_sprite_burst(this, get_global_position() + Vector3(0.f, 0.3f, 0.f), VfxHelper::SpriteKind::SmokePuff, Color(0.55f, 0.44f, 0.36f, 0.65f), Color(0.24f, 0.20f, 0.18f, 0.f), 18, 4.0f, 0.75f, 0.75f, -1.2f, false, true, 1.2f);
+  }
   if (profile.alert_clip == nullptr)
     return;
-  wandering = false;
   alert_time = animator->get_animation(profile.alert_clip)->get_length();
   play(profile.alert_clip, BLEND_ACTION);
   animator->set_speed_scale(1.f);
@@ -401,11 +507,91 @@ void MeleeEnemy::enrage()
   alert_time = animator->get_animation(profile.fury_clip)->get_length();
   play(profile.fury_clip, BLEND_ACTION);
   animator->set_speed_scale(1.f);
+  if (profile.boss)
+  {
+    update_boss_hud(true);
+    MusicManager::set_boss_intensity(this, 1.05f, 1.4f);
+    MusicManager::play_sfx(this, "res://audio/sfx/guino_roar.ogg", 0.f, 0.88f, 0.94f);
+    const Vector3 here = get_global_position();
+    VfxHelper::spawn_spectral_pillar(this, here, Color(1.f, 0.56f, 0.16f, 0.96f), Color(0.95f, 0.16f, 0.05f, 0.88f), 2.05f, 7.6f, 1.35f, true);
+    VfxHelper::spawn_sonic_rings(this, here, Color(1.f, 0.34f, 0.10f, 0.92f), 7.4f, 3, 0.72f);
+    VfxHelper::spawn_ground_slam(this, here, Color(1.f, 0.32f, 0.08f, 0.94f), Color(0.42f, 0.28f, 0.22f, 0.75f), 5.6f, 0.55f);
+    if (fury_aura != nullptr)
+      fury_aura->set_emitting(true);
+  }
   if (core.is_valid())
   {
     core->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
     core->set_emission(CORE_GLOW);
     core->set_emission_energy_multiplier(CORE_ENERGY);
+  }
+}
+
+void MeleeEnemy::animate_boss_entrance()
+{
+  if (boss_name_label != nullptr)
+  {
+    boss_name_label->set_scale(Vector2(1.18f, 1.18f));
+    Ref<Tween> nt = create_tween();
+    nt->tween_property(boss_name_label, NodePath("scale"), Vector2(1.f, 1.f), 0.52)
+      ->set_trans(Tween::TRANS_CUBIC)
+      ->set_ease(Tween::EASE_OUT);
+  }
+}
+
+void MeleeEnemy::update_boss_hud(bool animate)
+{
+  if (!profile.boss)
+    return;
+
+  const Color bar_color = enraged ? Color(0.98f, 0.16f, 0.06f) : Color(0.80f, 0.24f, 0.08f);
+  const Color rule_color = enraged ? Color(1.f, 0.30f, 0.10f, 0.98f) : Color(0.92f, 0.48f, 0.18f, 0.94f);
+  const Color name_color = enraged ? Color(1.f, 0.84f, 0.62f) : Color(1.f, 0.92f, 0.78f);
+  const Color epithet_color = enraged ? Color(1.f, 0.38f, 0.14f, 0.98f) : Color(0.96f, 0.58f, 0.24f, 0.96f);
+  const Color phase_color = enraged ? Color(1.f, 0.38f, 0.14f) : Color(0.95f, 0.84f, 0.68f);
+
+  const String epithet_text = enraged
+    ? String::utf8("BESTIA DE LA AVENIDA  ·  COSTILLAS EN LLAMAS")
+    : String::utf8("BESTIA DE LA AVENIDA  ·  GUARDIÁN DE LA CATEDRAL");
+  const String phase_text = enraged
+    ? String::utf8("▲  FURIA  ·  LA BESTIA DESATADA  ▲")
+    : String::utf8("▲  FASE I  ·  EL ACECHO DE LA GUARIDA  ▲");
+
+  if (boss_bar != nullptr)
+    boss_bar->set_fill_color(bar_color);
+  if (boss_crest_rule != nullptr)
+    boss_crest_rule->set_color(rule_color);
+  if (boss_name_label != nullptr)
+  {
+    boss_name_label->add_theme_color_override("font_color", name_color);
+    if (animate)
+    {
+      boss_name_label->set_scale(Vector2(1.24f, 1.24f));
+      Ref<Tween> nt = create_tween();
+      nt->tween_property(boss_name_label, NodePath("scale"), Vector2(1.f, 1.f), 0.5)
+        ->set_trans(Tween::TRANS_BACK)
+        ->set_ease(Tween::EASE_OUT);
+    }
+  }
+  if (boss_epithet_label != nullptr)
+  {
+    boss_epithet_label->set_text(epithet_text);
+    boss_epithet_label->add_theme_color_override("font_color", epithet_color);
+  }
+  if (boss_phase_label != nullptr)
+  {
+    boss_phase_label->set_text(phase_text);
+    boss_phase_label->add_theme_color_override("font_color", phase_color);
+    if (animate)
+    {
+      boss_phase_label->set_scale(Vector2(1.42f, 1.42f));
+      boss_phase_label->set_modulate(Color(1.5f, 1.15f, 0.95f, 1.f));
+      Ref<Tween> pt = create_tween()->set_parallel(true);
+      pt->tween_property(boss_phase_label, NodePath("scale"), Vector2(1.f, 1.f), 0.55)
+        ->set_trans(Tween::TRANS_BACK)
+        ->set_ease(Tween::EASE_OUT);
+      pt->tween_property(boss_phase_label, NodePath("modulate"), Color(1.f, 1.f, 1.f, 1.f), 0.65);
+    }
   }
 }
 
@@ -435,8 +621,16 @@ void MeleeEnemy::start_attack(const Decision & decision)
   motion_animation = animator->get_animation(attack_clip(action));
   motion_track = motion_animation->find_track(root_path, Animation::TYPE_POSITION_3D);
   aim_step();
+  current_clip = StringName(); // Always replay even if the same attack repeats back-to-back.
   play(attack_clip(action), BLEND_ACTION);
   animator->set_speed_scale(1.f);
+
+  if (profile.boss && (action == EnemyAction::Crash || action == EnemyAction::Quake))
+  {
+    const Vector3 fwd = MODEL_FORWARD.rotated(UP, facing_yaw);
+    const Color warn_col = enraged ? Color(1.f, 0.26f, 0.08f, 0.72f) : Color(1.f, 0.56f, 0.18f, 0.65f);
+    VfxHelper::spawn_ground_telegraph(this, get_global_position() + fwd * 2.0f, warn_col, enraged ? 3.8f : 3.2f, 0.55f);
+  }
 }
 
 void MeleeEnemy::end_attack()
@@ -488,9 +682,18 @@ void MeleeEnemy::take_hit(int damage, const Vector3 & attacker, const Vector3 & 
   receive_damage(damage, away, point);
 
   // Being hit gives the attacker away, wherever it came from.
+  if (profile.boss && !fighting)
+  {
+    MusicManager::start_boss(this, "res://audio/music/boss_guino.ogg", -6.5f, 0.7f);
+    update_boss_hud(false);
+    animate_boss_entrance();
+  }
   context.aware = true;
+  wandering = false;
+  fighting = true;
   lost_time = 0.f;
   last_seen = attacker;
+  to_player = attacker - get_global_position();
 
   if (health.dead())
   {
@@ -514,7 +717,21 @@ void MeleeEnemy::take_hit(int damage, const Vector3 & attacker, const Vector3 & 
 void MeleeEnemy::fall()
 {
   if (profile.boss)
+  {
+    if (fury_aura != nullptr)
+      fury_aura->set_emitting(false);
     player->freeze_inflation(profile.zone);
+    MusicManager::end_boss(this, true, 1.8f);
+    MusicManager::play_sfx(this, "res://audio/sfx/guino_roar.ogg", -2.5f, 0.72f, 0.78f);
+    const Vector3 here = get_global_position();
+    VfxHelper::spawn_spectral_pillar(this, here, Color(1.f, 0.68f, 0.24f, 0.94f), Color(0.92f, 0.24f, 0.08f, 0.82f), 2.1f, 8.2f, 1.55f, true);
+    VfxHelper::spawn_ground_slam(this, here, Color(1.f, 0.52f, 0.18f, 0.90f), Color(0.42f, 0.34f, 0.28f, 0.78f), 6.6f, 0.72f);
+  }
+  else
+  {
+    MusicManager::play_sfx(this, "res://audio/sfx/enemy_death.ogg", -6.f, 0.9f, 1.1f);
+    VfxHelper::spawn_sprite_burst(this, get_global_position() + Vector3(0.f, 0.85f, 0.f), VfxHelper::SpriteKind::SmokePuff, Color(0.50f, 0.46f, 0.42f, 0.72f), Color(0.16f, 0.15f, 0.15f, 0.f), 16, 2.8f, 0.62f, 0.78f, 0.4f, false);
+  }
   end_attack();
   actions.die();
   statuses.clear();
@@ -586,6 +803,13 @@ void MeleeEnemy::reset()
   alert_time = 0.f;
   fighting = false;
   enraged = false;
+  if (profile.boss)
+  {
+    if (fury_aura != nullptr)
+      fury_aura->set_emitting(false);
+    update_boss_hud(false);
+    MusicManager::end_boss(this, true, 1.2f);
+  }
   if (core.is_valid())
     core->set_feature(BaseMaterial3D::FEATURE_EMISSION, false);
   attack_wait = WAIT_MAX;
@@ -655,13 +879,18 @@ void MeleeEnemy::turn(float delta)
 {
   if (actions.attacking() && !actions.tracking())
     return;
+  if (actions.current() == EnemyAction::Hurt)
+    return;
 
-  Vector3 facing = to_player;
-  // Walking around a car it looks where it goes; only a blow or a warning keeps its eyes on the player.
+  // Walking around a car it looks where it goes; attacking, circling, alerting or reacting keep eyes on the player.
   const bool alerting = alert_time > 0.f;
-  if (!actions.attacking() && intent != BehaviorAction::Circle && !alerting)
-    facing = get_velocity();
-  if ((intent == BehaviorAction::Watch && !wandering && !alerting) || actions.current() == EnemyAction::Hurt || facing.slide(UP).is_zero_approx())
+  const bool facing_player = actions.attacking() || intent == BehaviorAction::Circle ||
+                             alerting || (context.aware && intent == BehaviorAction::Watch);
+  const Vector3 live_to_player = player->get_global_position() - get_global_position();
+  Vector3 facing = facing_player ? live_to_player : get_velocity();
+  if (!facing_player && context.aware && facing.slide(UP).is_zero_approx())
+    facing = live_to_player;
+  if ((!context.aware && intent == BehaviorAction::Watch && !wandering && !alerting) || facing.slide(UP).is_zero_approx())
     return;
 
   const float wanted = Math::atan2(facing.x, facing.z);
@@ -686,11 +915,24 @@ void MeleeEnemy::play_locomotion(const Vector3 & velocity)
     return;
   }
 
+  const auto is_stride_clip = [&](const StringName & clip) {
+    return clip == walk_clip || clip == run_clip || clip == walk_back_clip ||
+           clip == strafe_left_clip || clip == strafe_right_clip;
+  };
+  const auto play_stride = [&](const StringName & clip, float ref_speed) {
+    const bool keep_phase = is_stride_clip(current_clip) && is_stride_clip(clip) && clip != current_clip;
+    const double cur_len = keep_phase ? animator->get_current_animation_length() : 0.0;
+    const double phase = (keep_phase && cur_len > 0.001) ? animator->get_current_animation_position() / cur_len : 0.0;
+    play(clip, BLEND_MOVE);
+    if (keep_phase && animator->get_current_animation_length() > 0.001)
+      animator->seek(phase * animator->get_current_animation_length());
+    animator->set_speed_scale(CLAMP(speed / MAX(ref_speed, 0.1f), MIN_STRIDE_SCALE, MAX_STRIDE_SCALE));
+  };
+
   if (intent != BehaviorAction::Circle)
   {
     const bool running = speed > (profile.walk_speed + profile.run_speed) * 0.5f;
-    play(running ? run_clip : walk_clip, BLEND_MOVE);
-    animator->set_speed_scale(speed / (running ? profile.run_speed : profile.walk_speed));
+    play_stride(running ? run_clip : walk_clip, running ? profile.run_speed : profile.walk_speed);
     return;
   }
 
@@ -698,10 +940,9 @@ void MeleeEnemy::play_locomotion(const Vector3 & velocity)
   const Vector3 local = velocity.rotated(UP, -facing_yaw);
   const bool back = local.z < 0.f && Math::abs(local.z) >= Math::abs(local.x);
   if (Math::abs(local.z) >= Math::abs(local.x))
-    play(back ? walk_back_clip : walk_clip, BLEND_MOVE);
+    play_stride(back ? walk_back_clip : walk_clip, back ? profile.back_speed : profile.circle_speed);
   else
-    play(local.x > 0.f ? strafe_left_clip : strafe_right_clip, BLEND_MOVE);
-  animator->set_speed_scale(speed / (back ? profile.back_speed : profile.circle_speed));
+    play_stride(local.x > 0.f ? strafe_left_clip : strafe_right_clip, profile.circle_speed);
 }
 
 void MeleeEnemy::play(const StringName & clip, float blend)
@@ -709,6 +950,7 @@ void MeleeEnemy::play(const StringName & clip, float blend)
   if (clip != current_clip)
   {
     animator->play(clip, blend);
+    animator->seek(0.0); // Ensures replaying the same clip (hurt/repeat attack) restarts from frame 0.
     current_clip = clip;
   }
 }
