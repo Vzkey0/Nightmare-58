@@ -3,13 +3,15 @@
 #include <godot_cpp/variant/rect2.hpp>
 #include <godot_cpp/variant/string.hpp>
 
-// Volume and mouse sensitivity, shared by the title screen and the pause menu.
+// Volume, sensitivity, display mode and help hints, shared by the title screen and the pause menu.
 namespace GameSettings
 {
-constexpr int ROWS = 2;
+constexpr int ROWS = 4;
 
 void load();
 float mouse_scale();
+bool show_tutorial();
+bool is_toggle(int row);
 
 // Moves a row one notch, applies it at once and writes it to disk.
 bool step(int row, int direction); // False when the value was already at its limit.
