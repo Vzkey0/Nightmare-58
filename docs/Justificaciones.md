@@ -31,7 +31,7 @@ implementarse.
 | Rastro de enemigos | Lista de posiciones | Pendiente |
 | Búfer de inputs | Cola | J-004 |
 | Menús anidados | Pila | J-014 |
-| Ataque del jefe | Heap | Pendiente |
+| Ataque del jefe | Heap | J-017 |
 | Base de objetos | Tabla hash | J-007 |
 | Bestiario | Trie | Pendiente |
 | Lock-on | `insertion_sort` | Pendiente |
@@ -39,7 +39,7 @@ implementarse.
 | Inventario | `merge_sort` | J-008 y J-009 |
 | Récords | `quicksort` | Pendiente |
 | Botín | `binary_search` | J-010: gana el recorrido lineal |
-| Nivel, fase, tasa de cambio | `binary_search` | J-015 para la tasa de cambio; nivel y fase, pendientes |
+| Nivel, fase, tasa de cambio | `binary_search` | J-015 para la tasa de cambio; fases de jefe en J-017 (umbrales fijos `O(1)`); nivel pendiente |
 
 ## Fichas
 
@@ -388,3 +388,50 @@ implementarse.
 - **Conclusión:** con el tamaño real son iguales y el costo no se nota: 8 enemigos usan menos de
   0,0004 % de un frame de 16,6 ms. La lista solo reserva memoria al recibir un golpe, nunca en el
   recorrido. Si los estados crecieran a decenas por enemigo, conviene cambiar al arreglo
+
+## J-017: Selección de ataques y fases de El Silbón con `FixedHeap`
+
+- **Estado:** Aceptada
+- **Código:** `src/core/ai/silbon_ai.hpp` y `src/core/ai/silbon_ai.cpp` (`SilbonAI::priority_heap`,
+  `SilbonAI::select_attack`, `SilbonAI::phase_for`, `SilbonAI::check_phase_transition`)
+- **Crítico:** Sí. `SilbonAI::select_attack` corre dentro de `SilbonEnemy::think()` a 10 Hz durante el
+  combate contra el jefe (`_physics_process`), y `SilbonAI::update` descuenta enfriamientos en cada tick físico
+- **Datos:** 7 ataques en el repertorio completo de El Silbón (5 en Fase I: `SilbonRake`, `SackSweep`,
+  `SackSlam`, `SilbonLunge`, `BoneThrow`; +`Flurry` en Fase II bajo 66 % de vida; +`Scream` AoE en Fase III
+  bajo 33 % de vida). Se midió con `k = 7` y con `k = 70` (10×)
+- **Operaciones:** limpiar el heap (`O(1)`), puntuar candidatos desbloqueados, fuera de enfriamiento y en rango
+  (ajuste por distancia ideal, bono por fase, tiempo sin usarse y penalización por repetición), insertarlos en
+  el heap máximo (`O(lg k)` por candidato, `O(k lg k)` en total) y leer el tope (`O(1)`). Las transiciones de
+  fase (`phase_for` / `check_phase_transition`) evalúan dos umbrales fijos (`0,66` y `0,33`) en `O(1)` de forma
+  monótona (no retroceden sin `reset()`) y limpian el enfriamiento del ataque recién desbloqueado
+- **Elegida:** `Designar::FixedHeap<SilbonCandidate, HigherAttackPriority, 7>` con comparador de máximo y
+  desempate determinista por `EnemyAction`. No reserva memoria dinámica en combate y permite extraer
+  candidatos secundarios en `O(lg k)` si un ataque es descartado por el contexto
+- **Descartadas:**
+  - `DynHeap`: rindió casi igual con 7 candidatos, pero puede reservar memoria dinámica y fue ~27–30 % más
+    lento con 70 candidatos.
+  - `DynArray` + `insertion_sort`: ordena todos los candidatos (`O(k²)` en el peor caso); con 70 candidatos
+    costó ~5 veces más que `FixedHeap` sin aportar ventaja cuando solo se necesita el tope o los primeros `m`.
+  - Recorrido lineal del máximo: fue más rápido al pedir solo un ganador (~8–10 ns frente a ~24–25 ns con
+    `k = 7`), pero no conserva una cola de prioridad para respaldos (`extract` en `O(lg k)`) y obliga a
+    re-escanear si se descarta la primera opción.
+  - `binary_search` para fases (propuesta inicial del PDD): con solo 3 fases fijas (2 umbrales: 66 % y 33 %),
+    dos comparaciones directas son `O(1)`, sin tabla adicional y con semántica monótona explícita.
+- **Medición:** Intel Core i5-13420H, Windows 11, GCC UCRT64, modo Release (`-O2 -DNDEBUG`), con
+  `benchmarks/silbon_ai_benchmark.cpp`. Mediana de 101 muestras de 2 000 consultas, en tres ejecuciones, en
+  nanosegundos por consulta:
+
+  | Candidatos (`k`) | `FixedHeap` | `DynHeap` | `DynArray` + `insertion_sort` | Máximo lineal |
+  |---|---|---|---|---|
+  | 7 | 24,05 a 25,25 | 24,75 a 25,05 | 25,25 a 26,20 | 8,30 a 10,00 |
+  | 70 | 366,25 a 373,50 | 502,90 a 525,45 | 1844,45 a 1863,45 | 140,90 a 141,35 |
+
+  En la llamada real `SilbonAI::select_attack` en Fase III (los 7 ataques desbloqueados), la mediana fue de
+  **31,05 a 31,15 ns** por decisión.
+- **Conclusión:** `FixedHeap` modela directamente la competencia por prioridad dinámica del repertorio de El
+  Silbón sin asignaciones en caliente, supera claramente a `DynHeap` y a ordenar un arreglo al escalar el
+  conjunto de habilidades, y su costo real (~31 ns a 10 Hz, < 0,0002 % de un frame de 16,6 ms) hace irrelevante
+  la diferencia de ~15 ns frente al máximo lineal. Para las fases del jefe, los umbrales directos en `O(1)`
+  simplifican la transición con `enrage` y escalado monotónico de velocidad (`1,0×`, `1,15×`, `1,3×`) y
+  enfriamientos (`1,0×`, `0,85×`, `0,7×`).
+
