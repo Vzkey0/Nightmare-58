@@ -1,7 +1,10 @@
 #include "thrown_machete.hpp"
 #include <game/enemies/combat_target.hpp>
 #include <game/player/player_controller.hpp>
+#include <game/world/vfx_helper.hpp>
 
+#include <godot_cpp/classes/cpu_particles3d.hpp>
+#include <godot_cpp/classes/omni_light3d.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
 #include <godot_cpp/classes/world3d.hpp>
@@ -42,6 +45,27 @@ void ThrownMachete::launch(PlayerController * thrower, const MeshInstance3D * ha
   hitbox->set_enabled(false);
   blade->add_child(hitbox);
 
+  // Whirling blade spark trail + warm rim light so the thrown machete pops in flight.
+  CPUParticles3D * trail = VfxHelper::create_sprite_particles(
+    VfxHelper::SpriteKind::SparkHit,
+    Color(1.f, 0.88f, 0.56f, 0.9f),
+    Color(1.f, 0.52f, 0.18f, 0.f),
+    22,
+    0.34f,
+    0.24f,
+    1.6f,
+    -0.5f,
+    true,
+    0.32f);
+  add_child(trail);
+
+  OmniLight3D * glow = memnew(OmniLight3D);
+  glow->set_color(Color(1.f, 0.82f, 0.48f));
+  glow->set_param(Light3D::PARAM_ENERGY, 1.35f);
+  glow->set_param(Light3D::PARAM_RANGE, 3.6f);
+  glow->set_param(Light3D::PARAM_SPECULAR, 0.f);
+  add_child(glow);
+
   flight.release(thrower->progress().throw_scale());
 }
 
@@ -63,6 +87,7 @@ void ThrownMachete::_physics_process(double delta_time)
     if (blocked(here, next))
     {
       // Back from the wall, and the targets it passed may be hit again on the way home.
+      VfxHelper::spawn_hit_impact(this, here, -heading, Color(1.f, 0.86f, 0.48f, 0.95f), 1.15f, false);
       flight.turn_back();
       hitbox->clear_exceptions();
       next = here;

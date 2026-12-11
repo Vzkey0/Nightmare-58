@@ -1,6 +1,7 @@
 #include "combat_target.hpp"
 #include <game/ui/stat_bar.hpp>
 #include <game/ui/ui_palette.hpp>
+#include <game/world/vfx_helper.hpp>
 
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/font.hpp>
@@ -27,9 +28,9 @@ constexpr float BAR_SHAKE_FADE = 28.f;
 constexpr float NUMBER_RISE = 0.7f;
 constexpr float NUMBER_TIME = 0.75f;
 constexpr float BAR_TIME = 4.f;
-constexpr float PINNED_TOP = 52.f; // Pixels, leaving room for the boss's name above the bar.
-constexpr float PINNED_DROP = 90.f; // How far above the screen a boss's bar starts its entrance.
-constexpr float PINNED_ENTER_TIME = 0.5f;
+constexpr float PINNED_TOP = 84.f; // Pixels, leaving room for an epic boss title and epithet above the bar.
+constexpr float PINNED_DROP = 110.f; // How far above the screen a boss's bar starts its entrance.
+constexpr float PINNED_ENTER_TIME = 0.55f;
 }
 
 void CombatTarget::ready_target()
@@ -47,6 +48,16 @@ void CombatTarget::receive_damage(int damage, const Vector3 & away, const Vector
   sparks->set_global_position(point);
   sparks->set_direction(away + UP * 0.4f);
   sparks->restart();
+
+  const Color hit_col = burn ? Color(1.f, 0.46f, 0.12f, 0.96f) : Color(1.f, 0.88f, 0.56f, 0.95f);
+  VfxHelper::spawn_hit_impact(this, point, away, hit_col, burn ? 0.95f : 1.15f, burn);
+  VfxHelper::spawn_flash_light(
+    this,
+    point,
+    burn ? Color(1.f, 0.42f, 0.12f) : Color(1.f, 0.86f, 0.55f),
+    burn ? 2.1f : 2.8f,
+    5.2f,
+    0.16f);
 
   health.damage(damage);
   show_damage(damage, burn ? BURN_COLOR : NUMBER_COLOR);

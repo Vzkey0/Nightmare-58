@@ -1,8 +1,13 @@
 #include "bone_projectile.hpp"
 #include <game/player/player_controller.hpp>
+#include <game/world/vfx_helper.hpp>
 
+#include <godot_cpp/classes/box_mesh.hpp>
+#include <godot_cpp/classes/cpu_particles3d.hpp>
 #include <godot_cpp/classes/cylinder_mesh.hpp>
+#include <godot_cpp/classes/gradient.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
+#include <godot_cpp/classes/omni_light3d.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
 #include <godot_cpp/classes/sphere_mesh.hpp>
@@ -99,6 +104,27 @@ void BoneProjectile::build_visual()
     knob->set_position(offset);
     spinner->add_child(knob);
   }
+
+  // Ghostly trailing spectral bone-mist & eerie glow so projectiles pop dramatically in El Llano.
+  OmniLight3D * glow = memnew(OmniLight3D);
+  glow->set_color(Color(0.75f, 0.90f, 1.f));
+  glow->set_param(Light3D::PARAM_ENERGY, 1.65f);
+  glow->set_param(Light3D::PARAM_RANGE, 4.2f);
+  glow->set_param(Light3D::PARAM_SPECULAR, 0.f);
+  add_child(glow);
+
+  CPUParticles3D * trail = VfxHelper::create_sprite_particles(
+    VfxHelper::SpriteKind::SmokeWisp,
+    Color(0.82f, 0.92f, 1.f, 0.78f),
+    Color(0.32f, 0.44f, 0.72f, 0.f),
+    26,
+    0.42f,
+    0.34f,
+    0.9f,
+    0.45f,
+    true,
+    0.08f);
+  add_child(trail);
 }
 
 void BoneProjectile::_physics_process(double delta_time)
@@ -120,6 +146,8 @@ void BoneProjectile::_physics_process(double delta_time)
 
   if (blocked(here, next))
   {
+    VfxHelper::spawn_hit_impact(this, here, -velocity.normalized(), Color(0.86f, 0.92f, 1.f, 0.95f), 1.15f, false);
+    VfxHelper::spawn_sprite_burst(this, here, VfxHelper::SpriteKind::SmokePuff, Color(0.82f, 0.84f, 0.78f, 0.72f), Color(0.38f, 0.42f, 0.54f, 0.f), 12, 3.6f, 0.46f, 0.52f, -2.f, false);
     queue_free();
     return;
   }
@@ -134,7 +162,12 @@ void BoneProjectile::_physics_process(double delta_time)
   }
 
   if (hit_player())
+  {
+    VfxHelper::spawn_hit_impact(this, next, -velocity.normalized(), Color(0.88f, 0.94f, 1.f, 1.f), 1.45f, false);
+    VfxHelper::spawn_shockwave(this, next, Color(0.75f, 0.88f, 1.f, 0.72f), 0.25f, 1.8f, 0.28f);
+    VfxHelper::spawn_flash_light(this, next, Color(0.82f, 0.92f, 1.f), 2.8f, 5.5f, 0.22f);
     queue_free();
+  }
 }
 
 bool BoneProjectile::blocked(const Vector3 & from, const Vector3 & to) const

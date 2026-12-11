@@ -39,7 +39,7 @@ void WeaponTrail::_process(double delta)
   {
     const Sample & sample = samples[(newest - i + SAMPLES) % SAMPLES];
     const float life = 1.f - sample.age / LIFETIME;
-    ribbon->surface_set_color(Color(1.f, 1.f, 1.f, life * life));
+    ribbon->surface_set_color(Color(tint.r, tint.g, tint.b, life * life * tint.a));
     ribbon->surface_add_vertex(sample.base);
     ribbon->surface_add_vertex(sample.tip);
   }
