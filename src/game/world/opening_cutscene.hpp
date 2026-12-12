@@ -59,6 +59,7 @@ private:
   godot::Control * skip_hint = nullptr;
   godot::Control * skip_ring = nullptr;
   godot::ColorRect * fade = nullptr;
+  godot::ColorRect * subtitle_bg = nullptr;
   godot::AudioStreamPlayer * typewriter = nullptr;
   godot::AudioStreamPlayer * engine = nullptr;
 };
