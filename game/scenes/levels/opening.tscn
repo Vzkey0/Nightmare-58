@@ -1570,10 +1570,10 @@ tracks/18/path = NodePath("CrashSite/Hero:position")
 tracks/18/interp = 1
 tracks/18/loop_wrap = true
 tracks/18/keys = {
-"times": PackedFloat32Array(0.0, 183.1, 183.6, 185.0),
-"transitions": PackedFloat32Array(1.0, 1.0, -2.0, 1.0),
+"times": PackedFloat32Array(0.0, 183.1, 183.6, 184.75, 185.4),
+"transitions": PackedFloat32Array(1.0, 1.0, 1.0, 1.0, 1.0),
 "update": 0,
-"values": [Vector3(-7.3, 0.0, 29.62), Vector3(-7.3, 0.0, 29.62), Vector3(-7.3, 0.0, 28.6), Vector3(-3.6, 0.1, 30.2)]
+"values": [Vector3(-7.3, 0.0, 29.62), Vector3(-7.3, 0.0, 29.62), Vector3(-7.3, 0.0, 28.5), Vector3(-4.2, 0.04, 28.55), Vector3(-3.6, 0.1, 30.2)]
 }
 tracks/19/type = "value"
 tracks/19/imported = false
@@ -1666,10 +1666,10 @@ tracks/26/path = NodePath("CrashSite/Hero:rotation")
 tracks/26/interp = 1
 tracks/26/loop_wrap = true
 tracks/26/keys = {
-"times": PackedFloat32Array(183.6, 184.8, 185.4),
-"transitions": PackedFloat32Array(1.0, 1.0, -2.0),
+"times": PackedFloat32Array(183.1, 183.6, 184.55, 184.9, 185.25, 185.85),
+"transitions": PackedFloat32Array(1.0, 1.0, 1.0, 1.0, 1.0, -2.0),
 "update": 0,
-"values": [Vector3(0.0, 1.1626, 0.0), Vector3(0.0, 1.1626, 0.0), Vector3(0.0, 3.1416, 0.0)]
+"values": [Vector3(0.0, 3.1416, 0.0), Vector3(0.0, 1.5547, 0.0), Vector3(0.0, 1.5547, 0.0), Vector3(0.0, 0.3488, 0.0), Vector3(0.0, 0.3488, 0.0), Vector3(0.0, 3.1416, 0.0)]
 }
 tracks/27/type = "value"
 tracks/27/imported = false
@@ -1769,7 +1769,7 @@ tracks/35/path = NodePath("CrashSite/Hero/AnimationPlayer")
 tracks/35/interp = 1
 tracks/35/loop_wrap = true
 tracks/35/keys = {
-"times": PackedFloat32Array(0.02, 183.6, 185.0),
+"times": PackedFloat32Array(0.02, 183.6, 185.4),
 "transitions": PackedFloat32Array(1, 1, 1),
 "values": [{"args": ["idle"], "method": &"play"}, {"args": ["walk"], "method": &"play"}, {"args": ["idle"], "method": &"play"}]
 }
@@ -7311,7 +7311,7 @@ unique_name_in_owner = true
 
 [node name="RainLeft" type="GPUParticles3D" parent="."]
 position = Vector3(-8.0, 12.0, -6.0)
-amount = 2400
+amount = 1400
 amount_ratio = 0.3
 preprocess = 1.0
 visibility_aabb = AABB(-20.0, -20.0, -30.0, 40.0, 34.0, 60.0)
@@ -7320,7 +7320,7 @@ draw_pass_1 = SubResource("quadmesh_307")
 
 [node name="RainRight" type="GPUParticles3D" parent="."]
 position = Vector3(8.0, 12.0, -6.0)
-amount = 2400
+amount = 1400
 amount_ratio = 0.3
 preprocess = 1.0
 visibility_aabb = AABB(-20.0, -20.0, -30.0, 40.0, 34.0, 60.0)
@@ -7357,7 +7357,7 @@ omni_range = 8.0
 
 [node name="Rain" type="GPUParticles3D" parent="CrashSite"]
 position = Vector3(-6.0, 14.0, 28.0)
-amount = 4000
+amount = 2200
 preprocess = 1.0
 visibility_aabb = AABB(-20.0, -20.0, -30.0, 40.0, 34.0, 60.0)
 process_material = SubResource("particleprocessmaterial_305")
