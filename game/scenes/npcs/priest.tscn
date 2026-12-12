@@ -3,7 +3,7 @@
 [ext_resource type="PackedScene" path="res://models/characters/priest.glb" id="1_model"]
 
 [sub_resource type="SphereShape3D" id="reach"]
-radius = 2.2
+radius = 1.35
 
 [sub_resource type="CapsuleShape3D" id="body"]
 radius = 0.32
