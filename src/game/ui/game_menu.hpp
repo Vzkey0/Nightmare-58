@@ -23,7 +23,7 @@ class GameMenu : public godot::Control
   GDCLASS(GameMenu, godot::Control)
 
 protected:
-  static void _bind_methods() {}
+  static void _bind_methods();
 
 public:
   void _ready() override;
@@ -51,6 +51,8 @@ private:
   void show_inventory();
   void show_pause();
   void show_options();
+  void show_controls();
+  void show_confirm();
   void show_shop();
   void show_shop_buy();
   void show_shop_sell();
@@ -60,7 +62,9 @@ private:
   godot::String shop_rate() const;
   Designar::DynArray<ItemStack> sellable() const;
   void accept_pause();
+  void accept_confirm();
   void leave_to_title();
+  void on_viewport_resized();
   bool handle_options_input(const godot::Ref<godot::InputEvent> & event);
   void show_tabs(bool visible);
   void add_row(const godot::String & text, bool selected, const godot::String & value = godot::String());
