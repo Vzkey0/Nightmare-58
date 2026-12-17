@@ -29,6 +29,7 @@ constexpr float TASK_H = 46.f;
 constexpr float TASK_GAP = 8.f;
 constexpr float QUICK_ROW_H = 42.f;
 constexpr float QUICK_ROW_GAP = 7.f;
+constexpr float FOOTER_BTN_H = 44.f;
 
 constexpr float STEP_ADVANCE_GUARD = 0.25f;
 constexpr float TIP_AUTO_HIDE = 10.f;
@@ -211,10 +212,14 @@ void TutorialOverlay::build_ui()
 
   done_label = memnew(Label);
   done_label->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
-  done_label->set_offset(SIDE_BOTTOM, -7.f);
   done_label->set_theme_type_variation("SignLabel");
   done_label->add_theme_font_size_override("font_size", 22);
-  done_label->add_theme_color_override("font_color", UiPalette::INK);
+  done_label->add_theme_color_override("font_color", UiPalette::ON_PAINT);
+  done_label->add_theme_color_override("font_outline_color", UiPalette::INK);
+  done_label->add_theme_color_override("font_shadow_color", Color(0.08f, 0.04f, 0.03f, 0.85f));
+  done_label->add_theme_constant_override("outline_size", 5);
+  done_label->add_theme_constant_override("shadow_offset_x", 2);
+  done_label->add_theme_constant_override("shadow_offset_y", 2);
   done_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
   done_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
   done_label->set_mouse_filter(MOUSE_FILTER_IGNORE);
@@ -243,16 +248,24 @@ void TutorialOverlay::build_ui()
     frame->add_child(pips[i]);
   }
 
-  // Subtle shortcut hint above the terracotta baseboard.
-  footer_label = memnew(Label);
-  footer_label->set_position(Vector2(MARGIN_X, 260.f));
-  footer_label->set_size(Vector2(CARD_WIDTH - MARGIN_X * 2.f, 24.f));
-  footer_label->add_theme_font_size_override("font_size", 16);
-  footer_label->add_theme_color_override("font_color", UiPalette::INK_MUTED);
-  footer_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
-  footer_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-  footer_label->set_mouse_filter(MOUSE_FILTER_IGNORE);
-  card->add_child(footer_label);
+  // Real KeyButton plaques for Enter (advance/finish) and H (hide/controls).
+  enter_button = memnew(KeyButton);
+  if (street_theme.is_valid())
+    enter_button->set_theme(street_theme);
+  enter_button->set_position(Vector2(MARGIN_X, 260.f));
+  enter_button->set_size(Vector2(230.f, FOOTER_BTN_H));
+  enter_button->set_align(0);
+  enter_button->set_mouse_filter(MOUSE_FILTER_IGNORE);
+  card->add_child(enter_button);
+
+  hide_button = memnew(KeyButton);
+  if (street_theme.is_valid())
+    hide_button->set_theme(street_theme);
+  hide_button->set_position(Vector2(CARD_WIDTH - MARGIN_X - 230.f, 260.f));
+  hide_button->set_size(Vector2(230.f, FOOTER_BTN_H));
+  hide_button->set_align(2);
+  hide_button->set_mouse_filter(MOUSE_FILTER_IGNORE);
+  card->add_child(hide_button);
 }
 
 void TutorialOverlay::bind(PlayerController * value, bool allow_core_tutorial)
@@ -264,6 +277,9 @@ void TutorialOverlay::bind(PlayerController * value, bool allow_core_tutorial)
   mode = Mode::Hidden;
   active_tip = TipKind::None;
   step = 0;
+  for (int i = 0; i < MAX_TASKS; ++i)
+    task_done[i] = false;
+  task_count = 0;
   step_open_age = 0.f;
   tip_timer = 0.f;
   tip_completed = false;
@@ -272,7 +288,7 @@ void TutorialOverlay::bind(PlayerController * value, bool allow_core_tutorial)
     return;
 
   if (tutorial_enabled && core_allowed && !player->progress().pickup_taken(BIT_TUTORIAL_DONE))
-    show_core_step(0);
+    show_core_step(0, true);
 }
 
 void TutorialOverlay::tick(float delta, bool hud_busy, bool player_dead)
@@ -283,7 +299,7 @@ void TutorialOverlay::tick(float delta, bool hud_busy, bool player_dead)
   const float scale = get_viewport()->get_visible_rect().size.y / HUD_BASE_HEIGHT;
   root_box->set_scale(Vector2(scale, scale));
 
-  // React immediately if the player toggled "Ayuda en pantalla" inside Options.
+  // React immediately if the player toggled "Guía de ayuda" inside Options.
   const bool setting_on = GameSettings::show_tutorial();
   if (setting_on != tutorial_enabled)
   {
@@ -296,7 +312,7 @@ void TutorialOverlay::tick(float delta, bool hud_busy, bool player_dead)
     else if (mode == Mode::Hidden && core_allowed && player != nullptr && !player->progress().pickup_taken(BIT_TUTORIAL_DONE))
     {
       user_minimized = false;
-      show_core_step(step);
+      show_core_step(step, false);
     }
   }
 
@@ -333,18 +349,35 @@ void TutorialOverlay::_unhandled_input(const Ref<InputEvent> & event)
   if (key == KEY_H)
   {
     get_viewport()->set_input_as_handled();
+    if (hide_button != nullptr && hide_button->is_visible())
+      hide_button->press();
     if (mode == Mode::QuickRef)
     {
       UiSounds::play(this, "Close");
       if (tutorial_enabled && core_allowed && !user_minimized && !player->progress().pickup_taken(BIT_TUTORIAL_DONE))
-        show_core_step(step);
+        show_core_step(step, false);
       else
         hide_card(true);
     }
     else if (mode == Mode::CoreStep)
     {
-      user_minimized = true;
-      hide_card(false);
+      // Step 3/3 asks the player to press H to view the full controls reference.
+      if (step == 2 && !task_done[1])
+      {
+        task_done[1] = true;
+        UiSounds::play(this, "Open");
+        show_quick_ref();
+      }
+      else if (step + 1 >= CORE_STEPS && all_tasks_done())
+      {
+        UiSounds::play(this, "Accept");
+        advance_core_step();
+      }
+      else
+      {
+        user_minimized = true;
+        hide_card(false);
+      }
     }
     else if (mode == Mode::Tip)
     {
@@ -357,7 +390,7 @@ void TutorialOverlay::_unhandled_input(const Ref<InputEvent> & event)
       {
         user_minimized = false;
         UiSounds::play(this, "Open");
-        show_core_step(step);
+        show_core_step(step, false);
       }
       else
       {
@@ -368,10 +401,12 @@ void TutorialOverlay::_unhandled_input(const Ref<InputEvent> & event)
     return;
   }
 
-  // Player explicitly advances each tutorial card with Tab or Enter — never auto-skips.
-  if ((key == KEY_TAB || key == KEY_ENTER || key == KEY_KP_ENTER) && mode == Mode::CoreStep && step_open_age >= STEP_ADVANCE_GUARD)
+  // Player explicitly advances each tutorial card with Enter only (never Tab, never auto-skips).
+  if ((key == KEY_ENTER || key == KEY_KP_ENTER) && mode == Mode::CoreStep && step_open_age >= STEP_ADVANCE_GUARD)
   {
     get_viewport()->set_input_as_handled();
+    if (enter_button != nullptr && enter_button->is_visible())
+      enter_button->press();
     UiSounds::play(this, "Accept");
     advance_core_step();
   }
@@ -395,10 +430,21 @@ void TutorialOverlay::set_task_button(int index, const String & pending_text, bo
   }
 }
 
-void TutorialOverlay::show_core_step(int index)
+bool TutorialOverlay::all_tasks_done() const
+{
+  if (task_count <= 0)
+    return false;
+  for (int i = 0; i < task_count; ++i)
+    if (!task_done[i])
+      return false;
+  return true;
+}
+
+void TutorialOverlay::show_core_step(int index, bool reset_tasks)
 {
   if (index < 0 || index >= CORE_STEPS)
     return;
+  const bool changing_step = (index != step);
   mode = Mode::CoreStep;
   active_tip = TipKind::None;
   step = index;
@@ -412,25 +458,39 @@ void TutorialOverlay::show_core_step(int index)
   task_box->set_visible(true);
   quick_box->set_visible(false);
   legend_label->set_visible(false);
-  done_banner->set_visible(false);
   pips_row->set_visible(true);
-  const bool last = (index + 1 >= CORE_STEPS);
-  footer_label->set_text(last ? text("Tab / Enter: terminar  ·  H: ocultar") : text("Tab / Enter: siguiente  ·  H: ocultar"));
 
+  const bool clear_tasks = reset_tasks || changing_step;
   for (int i = 0; i < MAX_TASKS; ++i)
   {
-    task_done[i] = false;
+    if (clear_tasks)
+      task_done[i] = false;
     if (i < task_count)
     {
       task_action[i] = text(spec.task_label[i]);
-      set_task_button(i, vformat("%s  %s", text(spec.task_key[i]), task_action[i]), false);
+      set_task_button(i, vformat("%s  %s", text(spec.task_key[i]), task_action[i]), task_done[i]);
     }
     else
     {
+      task_done[i] = false;
       task_action[i] = String();
       task_buttons[i]->set_visible(false);
     }
   }
+
+  const bool last = (index + 1 >= CORE_STEPS);
+  const bool completed = all_tasks_done();
+  done_banner->set_visible(completed);
+  if (completed)
+    done_label->set_text(last ? text("¡LISTO! PULSA ENTER PARA CERRAR") : text("¡BIEN! PULSA ENTER PARA SEGUIR"));
+
+  enter_button->set_visible(true);
+  enter_button->set_text(last ? text("Enter  Terminar") : text("Enter  Siguiente"));
+  hide_button->set_visible(true);
+  if (last && !task_done[1])
+    hide_button->set_text(text("H  Controles"));
+  else
+    hide_button->set_text(text("H  Ocultar"));
 
   refresh_pips();
   resize_card();
@@ -439,16 +499,18 @@ void TutorialOverlay::show_core_step(int index)
   animate_card_in();
 }
 
-void TutorialOverlay::show_tip(TipKind kind)
+bool TutorialOverlay::show_tip(TipKind kind)
 {
   if (!tutorial_enabled || mode == Mode::QuickRef || mode == Mode::CoreStep)
-    return;
+    return false;
 
   int bit = -1;
   const char * title = "";
   const char * body = "";
   const char * key = "";
   const char * action = "";
+  const char * key2 = "";
+  const char * action2 = "";
 
   switch (kind)
   {
@@ -494,12 +556,21 @@ void TutorialOverlay::show_tip(TipKind kind)
       key = "";
       action = "";
       break;
+    case TipKind::Grease:
+      bit = BIT_TIP_GREASE;
+      title = "ENGRASAR EL MACHETE";
+      body = "Elige la grasa en tu acceso rápido (abajo a la izq.) y úntala en la hoja durante 1 minuto.";
+      key = "F";
+      action = "Cambiar a la grasa";
+      key2 = "R";
+      action2 = "Untar en el machete";
+      break;
     default:
-      return;
+      return false;
   }
 
   if (player == nullptr || player->progress().pickup_taken(bit))
-    return;
+    return false;
 
   player->remember(bit);
   mode = Mode::Tip;
@@ -514,17 +585,33 @@ void TutorialOverlay::show_tip(TipKind kind)
   legend_label->set_visible(false);
   done_banner->set_visible(false);
   pips_row->set_visible(false);
-  footer_label->set_text(text("H: cerrar consejo"));
+  enter_button->set_visible(false);
+  hide_button->set_visible(true);
+  hide_button->set_text(text("H  Cerrar consejo"));
 
   for (int i = 0; i < MAX_TASKS; ++i)
     task_done[i] = false;
   if (key[0] != '\0')
   {
-    task_count = 1;
+    task_count = key2[0] != '\0' ? 2 : 1;
     task_action[0] = text(action);
     task_box->set_visible(true);
     set_task_button(0, vformat("%s  %s", text(key), task_action[0]), false);
-    for (int i = 1; i < MAX_TASKS; ++i)
+    if (task_count == 2)
+    {
+      task_action[1] = text(action2);
+      set_task_button(1, vformat("%s  %s", text(key2), task_action[1]), false);
+    }
+    if (kind == TipKind::Grease)
+    {
+      const ItemId cur = player->progress().quick_slots().current();
+      if (cur == ItemCatalog::FIRE_GREASE || cur == ItemCatalog::ICE_GREASE || cur == ItemCatalog::HOLY_WATER)
+      {
+        task_done[0] = true;
+        set_task_button(0, String(), true);
+      }
+    }
+    for (int i = task_count; i < MAX_TASKS; ++i)
       task_buttons[i]->set_visible(false);
   }
   else
@@ -538,6 +625,7 @@ void TutorialOverlay::show_tip(TipKind kind)
   mini_pill->set_visible(false);
   UiSounds::play(this, "Open");
   animate_card_in();
+  return true;
 }
 
 void TutorialOverlay::clear_quick_rows()
@@ -587,7 +675,7 @@ void TutorialOverlay::show_quick_ref()
   add_quick_row(text("Shift  Esquivar / Correr"), text("Espacio  Saltar"));
   add_quick_row(text("Clic izq.  Golpe rápido"), text("Clic der.  Golpe fuerte"));
   add_quick_row(text("Q  Fijar enemigo"), text("E  Hablar / Capilla"));
-  add_quick_row(text("R  Tomar café / objeto"), text("F  Cambiar objeto"));
+  add_quick_row(text("R  Usar objeto / grasa"), text("F  Cambiar objeto"));
   add_quick_row(text("I  Abrir bolso"), text("Esc  Pausa y opciones"));
 
   if (player != nullptr && (player->progress().has_skill(MacheteSkill::THROW) || player->progress().has_skill(MacheteSkill::RAGE)))
@@ -600,7 +688,11 @@ void TutorialOverlay::show_quick_ref()
   quick_box->set_visible(true);
   legend_label->set_text(text("Barra verde: tu vida  ·  Barra azul: tu energía\nCapilla (E): cura, guarda y sube nivel (pasa 1 día y suben los precios)"));
   legend_label->set_visible(true);
-  footer_label->set_text(text("H: cerrar controles"));
+  const bool returns_to_guide = tutorial_enabled && core_allowed && !user_minimized &&
+                                player != nullptr && !player->progress().pickup_taken(BIT_TUTORIAL_DONE);
+  enter_button->set_visible(false);
+  hide_button->set_visible(true);
+  hide_button->set_text(returns_to_guide ? text("H  Volver a la guía") : text("H  Cerrar controles"));
 
   resize_card();
   card->set_visible(true);
@@ -644,7 +736,7 @@ void TutorialOverlay::finish_core_step()
 {
   UiSounds::play(this, "Accept");
   const bool last = (step + 1 >= CORE_STEPS);
-  done_label->set_text(last ? text("¡LISTO! PULSA TAB PARA CERRAR") : text("¡BIEN! PULSA TAB PARA SEGUIR"));
+  done_label->set_text(last ? text("¡LISTO! PULSA ENTER PARA CERRAR") : text("¡BIEN! PULSA ENTER PARA SEGUIR"));
   done_banner->set_visible(true);
   done_banner->set_pivot_offset(done_banner->get_size() * 0.5f);
   Facet::pop(*done_banner, 1.f);
@@ -674,10 +766,11 @@ void TutorialOverlay::finish_tip(bool play_sound)
   if (mode != Mode::Tip || tip_completed)
     return;
   tip_completed = true;
-  if (task_count > 0)
+  for (int i = 0; i < task_count; ++i)
   {
-    set_task_button(0, String(), true);
-    task_buttons[0]->press();
+    task_done[i] = true;
+    set_task_button(i, String(), true);
+    task_buttons[i]->press();
   }
   if (play_sound)
     UiSounds::play(this, "Accept");
@@ -745,13 +838,21 @@ void TutorialOverlay::resize_card()
     }
   }
 
-  // Footer row + pips sit cleanly above the terracotta baseboard (~8.5% of card height).
-  const float footer_y = y + 4.f;
-  pips_row->set_position(Vector2(MARGIN_X, footer_y + 6.f));
-  footer_label->set_position(Vector2(MARGIN_X, footer_y));
-  footer_label->set_size(Vector2(inner_w, 24.f));
+  // Progress pips sit cleanly above the footer KeyButton plaques.
+  if (pips_row->is_visible())
+  {
+    pips_row->set_position(Vector2(MARGIN_X, y + 2.f));
+    y += 18.f;
+  }
 
-  const float card_h = Math::ceil((footer_y + 34.f) / 0.90f);
+  const float footer_y = y + 4.f;
+  const float half_w = inner_w * 0.5f;
+  enter_button->set_position(Vector2(MARGIN_X, footer_y));
+  enter_button->set_size(Vector2(half_w + 18.f, FOOTER_BTN_H));
+  hide_button->set_position(Vector2(MARGIN_X + inner_w - (half_w + 18.f), footer_y));
+  hide_button->set_size(Vector2(half_w + 18.f, FOOTER_BTN_H));
+
+  const float card_h = Math::ceil((footer_y + FOOTER_BTN_H + 14.f) / 0.90f);
   card->set_size(Vector2(width, card_h));
   card_plate->set_size(Vector2(width, card_h));
   card_plate->queue_redraw();
@@ -818,7 +919,20 @@ void TutorialOverlay::notify_lock_on()
     complete_task(0);
 }
 
-void TutorialOverlay::notify_next_item() {}
+void TutorialOverlay::notify_next_item()
+{
+  if (mode == Mode::Tip && active_tip == TipKind::Grease && player != nullptr && !task_done[0])
+  {
+    const ItemId cur = player->progress().quick_slots().current();
+    if (cur == ItemCatalog::FIRE_GREASE || cur == ItemCatalog::ICE_GREASE || cur == ItemCatalog::HOLY_WATER)
+    {
+      task_done[0] = true;
+      set_task_button(0, String(), true);
+      task_buttons[0]->press();
+      UiSounds::play(this, "Move");
+    }
+  }
+}
 
 void TutorialOverlay::notify_inventory_opened()
 {
@@ -842,10 +956,20 @@ void TutorialOverlay::notify_used_coffee()
     finish_tip(true);
 }
 
+void TutorialOverlay::notify_used_grease()
+{
+  if (player != nullptr && !player->progress().pickup_taken(BIT_TIP_GREASE))
+    player->remember(BIT_TIP_GREASE);
+  if (mode == Mode::Tip && active_tip == TipKind::Grease)
+    finish_tip(true);
+}
+
 void TutorialOverlay::notify_chapel_opened()
 {
   if (mode == Mode::CoreStep && step == 2)
     complete_task(0);
+  if (player != nullptr && !player->progress().pickup_taken(BIT_TIP_CHAPEL))
+    player->remember(BIT_TIP_CHAPEL);
   if (mode == Mode::Tip && active_tip == TipKind::Chapel)
     finish_tip(false);
 }
@@ -854,6 +978,8 @@ void TutorialOverlay::notify_merchant_opened()
 {
   if (mode == Mode::CoreStep && step == 2)
     complete_task(0);
+  if (player != nullptr && !player->progress().pickup_taken(BIT_TIP_MERCHANT))
+    player->remember(BIT_TIP_MERCHANT);
   if (mode == Mode::Tip && active_tip == TipKind::Merchant)
     finish_tip(false);
 }
@@ -876,6 +1002,8 @@ void TutorialOverlay::notify_rage_activated()
 
 void TutorialOverlay::notify_recovered_lochas()
 {
+  if (player != nullptr && !player->progress().pickup_taken(BIT_TIP_DEATH_MARK))
+    player->remember(BIT_TIP_DEATH_MARK);
   if (mode == Mode::Tip && active_tip == TipKind::DeathMark)
     finish_tip(true);
 }
@@ -887,40 +1015,26 @@ void TutorialOverlay::check_context(
   bool near_merchant,
   bool has_throw,
   bool has_rage,
-  bool has_death_mark)
+  bool has_death_mark,
+  bool has_grease)
 {
   if (!tutorial_enabled || player == nullptr || mode != Mode::Hidden)
     return;
 
   // Contextual tips fire once per save at the exact moment they matter most.
-  if (health_ratio < 0.75f && coffee_count > 0)
-  {
-    show_tip(TipKind::Heal);
+  // Only stop checking if a tip actually opened; already-seen tips must not block later ones.
+  if (health_ratio < 0.75f && coffee_count > 0 && show_tip(TipKind::Heal))
     return;
-  }
-  if (near_chapel)
-  {
-    show_tip(TipKind::Chapel);
+  if (near_chapel && show_tip(TipKind::Chapel))
     return;
-  }
-  if (near_merchant)
-  {
-    show_tip(TipKind::Merchant);
+  if (near_merchant && show_tip(TipKind::Merchant))
     return;
-  }
-  if (has_death_mark)
-  {
-    show_tip(TipKind::DeathMark);
+  if (has_death_mark && show_tip(TipKind::DeathMark))
     return;
-  }
-  if (has_throw)
-  {
-    show_tip(TipKind::Throw);
+  if (has_grease && show_tip(TipKind::Grease))
     return;
-  }
-  if (has_rage)
-  {
-    show_tip(TipKind::Rage);
+  if (has_throw && show_tip(TipKind::Throw))
     return;
-  }
+  if (has_rage && show_tip(TipKind::Rage))
+    return;
 }

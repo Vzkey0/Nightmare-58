@@ -1,5 +1,6 @@
 #include "dialogue_box.hpp"
 #include "key_button.hpp"
+#include <game/common/safe_guard.hpp>
 
 #include <godot_cpp/classes/audio_stream.hpp>
 #include <godot_cpp/classes/audio_stream_randomizer.hpp>
@@ -110,20 +111,22 @@ bool DialogueBox::holds_input() const
 }
 
 void DialogueBox::start(
-  const std::vector<DialogueLine> & lines,
+  const Designar::DynArray<DialogueLine> & lines,
   const String & player_name,
   std::function<void(bool)> on_speaker_change,
   std::function<void()> on_complete,
   std::function<void(int)> on_line_change)
 {
-  if (lines.empty())
+  if (lines.is_empty())
     return;
-  queue = lines;
+  queue.clear();
+  for (Designar::nat_t i = 0; i < lines.size(); ++i)
+    queue.put(lines[i]);
   protagonist_name = player_name.is_empty() ? String::utf8("Tú") : player_name;
   speaker_callback = std::move(on_speaker_change);
   complete_callback = std::move(on_complete);
   line_callback = std::move(on_line_change);
-  index = 0;
+  line_index = 0;
   key_wait = 0.f;
   open_state = true;
   set_visible(true);
@@ -132,7 +135,12 @@ void DialogueBox::start(
 
 void DialogueBox::show_current()
 {
-  const DialogueLine & line = queue[index];
+  if (queue.is_empty())
+  {
+    close();
+    return;
+  }
+  const DialogueLine & line = queue.front();
   quiet = line.caption;
   if (quiet)
   {
@@ -149,13 +157,13 @@ void DialogueBox::show_current()
   typing = true;
   key_wait = 0.f;
 
-  const bool last = (index + 1 >= static_cast<int>(queue.size()));
+  const bool last = (queue.size() <= 1);
   hint_button->set_text(last ? String::utf8("E  Cerrar") : String::utf8("E  Continuar"));
 
   if (speaker_callback)
     speaker_callback(line.npc_speaks);
   if (line_callback)
-    line_callback(index);
+    line_callback(line_index);
 }
 
 void DialogueBox::_process(double delta)
@@ -204,19 +212,23 @@ void DialogueBox::_unhandled_input(const Ref<InputEvent> & event)
 
 void DialogueBox::advance()
 {
-  if (typing)
-  {
-    body->set_visible_characters(body->get_total_character_count());
-    typing = false;
-    return;
-  }
-  if (index + 1 < static_cast<int>(queue.size()))
-  {
-    ++index;
-    show_current();
-    return;
-  }
-  close();
+  N58::safe_call("DialogueBox::advance", [&]() {
+    if (typing)
+    {
+      body->set_visible_characters(body->get_total_character_count());
+      typing = false;
+      return;
+    }
+    if (!queue.is_empty())
+      queue.get();
+    if (!queue.is_empty())
+    {
+      ++line_index;
+      show_current();
+      return;
+    }
+    close();
+  });
 }
 
 void DialogueBox::close()

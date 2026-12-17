@@ -78,12 +78,12 @@ void CombatProfileOverlay::_unhandled_input(const Ref<InputEvent> & event)
     {
       if (SilbonEnemy * boss = find_silbon())
         boss->sync_adaptive_profile();
-      player->show_tutorial_toast(utf8("Perfil JSON recargado · IA actualizada"));
+      player->show_tutorial_toast(utf8("Perfil de combate actualizado"));
       UiSounds::play(this, "Accept");
     }
     else
     {
-      player->show_tutorial_toast(utf8("No se pudo leer combat_profile.json"));
+      player->show_tutorial_toast(utf8("No se pudo actualizar el perfil de combate"));
       UiSounds::play(this, "Back");
     }
     refresh_view();
@@ -143,7 +143,7 @@ void CombatProfileOverlay::build_ui()
   title->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
   title->set_offset(SIDE_LEFT, 16.f);
   title->set_offset(SIDE_RIGHT, -14.f);
-  title->set_text(utf8("PERFIL DE COMBATE  ·  IA ADAPTATIVA"));
+  title->set_text(utf8("PERFIL DE COMBATE"));
   title->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
   title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   if (oswald.is_valid())
@@ -191,7 +191,7 @@ void CombatProfileOverlay::build_ui()
   Label * stats_heading = memnew(Label);
   stats_heading->set_position(Vector2(24.f, 180.f));
   stats_heading->set_size(Vector2(CARD_WIDTH - 48.f, 24.f));
-  stats_heading->set_text(utf8("REGISTRO DEL JUGADOR (JSON LOCAL)"));
+  stats_heading->set_text(utf8("REGISTRO DE COMBATE"));
   stats_heading->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   if (oswald.is_valid())
     stats_heading->add_theme_font_override("font", oswald);
@@ -230,7 +230,7 @@ void CombatProfileOverlay::build_ui()
   boss_header = memnew(Label);
   boss_header->set_position(Vector2(24.f, 344.f));
   boss_header->set_size(Vector2(CARD_WIDTH - 48.f, 24.f));
-  boss_header->set_text(utf8("EL SILBÓN · PESOS DEL FIXEDHEAP (DESIGNAR)"));
+  boss_header->set_text(utf8("EL SILBÓN · ADAPTACIÓN DE ATAQUES"));
   boss_header->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   if (oswald.is_valid())
     boss_header->add_theme_font_override("font", oswald);
@@ -300,6 +300,7 @@ void CombatProfileOverlay::build_ui()
     path_label->add_theme_font_override("font", inter);
   path_label->add_theme_font_size_override("font_size", 11);
   path_label->add_theme_color_override("font_color", Color(0.28f, 0.24f, 0.20f, 0.88f));
+  path_label->set_visible(false);
   card->add_child(path_label);
 
   footer_label = memnew(Label);
@@ -307,7 +308,7 @@ void CombatProfileOverlay::build_ui()
   footer_label->set_size(Vector2(CARD_WIDTH - 48.f, 26.f));
   footer_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
   footer_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-  footer_label->set_text(utf8("F10: Recargar JSON en vivo  ·  F9: Ocultar"));
+  footer_label->set_text(utf8("F9: Ocultar"));
   footer_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   if (oswald.is_valid())
     footer_label->add_theme_font_override("font", oswald);
@@ -351,7 +352,9 @@ void CombatProfileOverlay::refresh_view()
   const int conf_pct = static_cast<int>(Math::round(a.confidence * 100.f));
 
   if (style_label != nullptr)
-    style_label->set_text(vformat(utf8("Estilo: %s  (%d%%)"), utf8(a.style_label), conf_pct));
+    style_label->set_text(vformat(
+      utf8("Estilo: %s  (%d%%)  ·  Ventana: %d/%d"),
+      utf8(a.style_label), conf_pct, p.recent_window_size(), static_cast<int>(CombatProfile::RECENT_WINDOW)));
 
   if (weakness_label != nullptr)
     weakness_label->set_text(vformat(utf8("%s\nContraataque: %s"), utf8(a.weakness_summary), utf8(a.counter_strategy)));
@@ -373,9 +376,9 @@ void CombatProfileOverlay::refresh_view()
   if (boss_header != nullptr)
   {
     if (boss != nullptr)
-      boss_header->set_text(vformat(utf8("EL SILBÓN · FASE %d · DIST %.1f m (FIXEDHEAP)"), boss->current_phase(), boss->target_distance()));
+      boss_header->set_text(vformat(utf8("EL SILBÓN · FASE %d · DIST %.1f m"), boss->current_phase(), boss->target_distance()));
     else
-      boss_header->set_text(utf8("EL SILBÓN · PESOS ADAPTATIVOS (FIXEDHEAP)"));
+      boss_header->set_text(utf8("EL SILBÓN · ADAPTACIÓN DE ATAQUES"));
   }
 
   for (int i = 0; i < CombatProfile::SILBON_ATTACK_COUNT; ++i)
@@ -412,5 +415,5 @@ void CombatProfileOverlay::refresh_view()
   }
 
   if (path_label != nullptr)
-    path_label->set_text(vformat(utf8("JSON: %s"), CombatProfileFile::showcase_path()));
+    path_label->set_text(String());
 }

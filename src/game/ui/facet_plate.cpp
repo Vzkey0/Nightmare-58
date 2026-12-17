@@ -26,7 +26,11 @@ constexpr float STRIP_CUT = 9.f;
 constexpr float STRIP_CHIP = 4.f;
 constexpr float BASEBOARD_SHARE = 0.085f; // The terracotta band at the foot of a sheet, as on the walls.
 constexpr float SIGN_BORDER = 7.f;
-constexpr float BAND_SHARE = 0.16f; // Each of the blue and red bands under the selected yellow.
+constexpr int VZLA_STARS = 8;
+const Color LOCKED_FILL(0.14f, 0.17f, 0.18f);
+const Color LOCKED_SELECTED_FILL(0.22f, 0.26f, 0.28f);
+const Color LOCKED_TEXT(0.62f, 0.60f, 0.56f);
+const Color STAR_WHITE(0.99f, 0.98f, 0.94f, 0.96f);
 
 constexpr float ROW_HEIGHT = 58.f;
 constexpr float ROW_MARGIN = 20.f;
@@ -94,6 +98,19 @@ PackedVector2Array clip(const PackedVector2Array & shape, const Rect2 & band)
   box.push_back(band.position + Vector2(0.f, band.size.y));
   const TypedArray<PackedVector2Array> pieces = Geometry2D::get_singleton()->intersect_polygons(shape, box);
   return pieces.is_empty() ? PackedVector2Array() : PackedVector2Array(pieces[0]);
+}
+
+PackedVector2Array five_point_star(const Vector2 & center, float outer_r, float inner_r)
+{
+  PackedVector2Array pts;
+  pts.resize(10);
+  for (int i = 0; i < 10; ++i)
+  {
+    const float angle = -static_cast<float>(Math::PI) * 0.5f + static_cast<float>(Math::TAU) * (static_cast<float>(i) / 10.f);
+    const float r = (i % 2 == 0) ? outer_r : inner_r;
+    pts[i] = center + Vector2(Math::cos(angle) * r, Math::sin(angle) * r);
+  }
+  return pts;
 }
 }
 
@@ -173,7 +190,7 @@ void FacetPlate::_bind_methods()
   ClassDB::bind_method(D_METHOD("set_style", "value"), &FacetPlate::set_style);
   ClassDB::bind_method(D_METHOD("get_seed"), &FacetPlate::get_seed);
   ClassDB::bind_method(D_METHOD("set_seed", "value"), &FacetPlate::set_seed);
-  ADD_PROPERTY(PropertyInfo(Variant::INT, "style", PROPERTY_HINT_ENUM, "Sheet,Strip,Selected,Tag,Header,None"), "set_style", "get_style");
+  ADD_PROPERTY(PropertyInfo(Variant::INT, "style", PROPERTY_HINT_ENUM, "Sheet,Strip,Selected,Tag,Header,None,Locked,LockedSelected"), "set_style", "get_style");
   ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 }
 
@@ -197,7 +214,7 @@ void FacetPlate::set_seed(int value)
   queue_redraw();
 }
 
-void FacetPlate::add_row(VBoxContainer * list, const String & text, bool is_selected, const String & value)
+void FacetPlate::add_row(VBoxContainer * list, const String & text, bool is_selected, const String & value, bool is_locked)
 {
   FacetPlate * row = memnew(FacetPlate);
   row->seed = list->get_child_count() + 1;
@@ -219,10 +236,8 @@ void FacetPlate::add_row(VBoxContainer * list, const String & text, bool is_sele
   row->value_label = add_label(row, value, HORIZONTAL_ALIGNMENT_RIGHT);
   row->label->set_offset(SIDE_LEFT, CANDLE_INDENT);
   row->value_label->set_offset(SIDE_RIGHT, -ROW_MARGIN);
-  // Centered on the yellow of a selected strip, over its blue and red.
-  for (Label * side : {row->label, row->value_label})
-    side->set_offset(SIDE_BOTTOM, -ROW_HEIGHT * BAND_SHARE);
   row->selected = is_selected;
+  row->locked = is_locked;
   row->paint();
   // Arranging its rows sets their scale back to 1, so a selected row waits for that.
   list->connect("sort_children", callable_mp(row, &FacetPlate::settle_scale));
@@ -236,10 +251,37 @@ void FacetPlate::settle_scale()
 
 void FacetPlate::paint()
 {
-  set_style(selected ? STYLE_SELECTED : STYLE_STRIP);
+  if (locked)
+    set_style(selected ? STYLE_LOCKED_SELECTED : STYLE_LOCKED);
+  else
+    set_style(selected ? STYLE_SELECTED : STYLE_STRIP);
   candle->set_visible(selected);
   for (Label * side : {label, value_label})
-    side->add_theme_color_override("font_color", selected ? UiPalette::INK : UiPalette::ON_PAINT);
+  {
+    if (locked)
+    {
+      side->add_theme_color_override("font_color", selected ? UiPalette::ON_PAINT : LOCKED_TEXT);
+      side->add_theme_constant_override("outline_size", selected ? 3 : 0);
+      side->add_theme_color_override("font_outline_color", UiPalette::INK);
+    }
+    else if (selected)
+    {
+      // Crisp cream text with ink outline reads cleanly across all three equal bands of the Venezuelan flag.
+      side->add_theme_color_override("font_color", UiPalette::ON_PAINT);
+      side->add_theme_color_override("font_outline_color", UiPalette::INK);
+      side->add_theme_color_override("font_shadow_color", Color(0.08f, 0.04f, 0.03f, 0.85f));
+      side->add_theme_constant_override("outline_size", 6);
+      side->add_theme_constant_override("shadow_offset_x", 2);
+      side->add_theme_constant_override("shadow_offset_y", 2);
+    }
+    else
+    {
+      side->add_theme_color_override("font_color", UiPalette::ON_PAINT);
+      side->add_theme_constant_override("outline_size", 0);
+      side->add_theme_constant_override("shadow_offset_x", 0);
+      side->add_theme_constant_override("shadow_offset_y", 0);
+    }
+  }
 }
 
 void FacetPlate::set_selected(bool value)
@@ -289,12 +331,42 @@ void FacetPlate::_draw()
       break;
     case STYLE_SELECTED:
     {
-      // The jacket's yellow over its blue and red, as on the back with the 58.
+      // Venezuelan flag: three equal horizontal bands (yellow, blue, red) with an arc of 8 white stars in the blue stripe.
       const PackedVector2Array shape = Facet::outline(area, seed, STRIP_CUT, STRIP_CHIP);
-      const float band = area.size.y * BAND_SHARE;
+      const float third = area.size.y / 3.f;
       Facet::panel(*this, shape, UiPalette::JACKET_RED, STRIP_SHADOW);
-      Facet::panel(*this, clip(shape, Rect2(0.f, 0.f, area.size.x, area.size.y - band)), UiPalette::JACKET_BLUE, Vector2());
-      Facet::panel(*this, clip(shape, Rect2(0.f, 0.f, area.size.x, area.size.y - band * 2.f)), UiPalette::JACKET_YELLOW, Vector2());
+      Facet::panel(*this, clip(shape, Rect2(0.f, 0.f, area.size.x, third * 2.f)), UiPalette::JACKET_BLUE, Vector2());
+      Facet::panel(*this, clip(shape, Rect2(0.f, 0.f, area.size.x, third)), UiPalette::JACKET_YELLOW, Vector2());
+
+      // Draw the 8 five-pointed white stars forming an upward arc centered inside the blue band.
+      const float star_r = CLAMP(third * 0.24f, 2.2f, 4.6f);
+      const float inner_r = star_r * 0.42f;
+      const float cx = area.size.x * 0.5f;
+      const float cy_blue = third * 1.5f;
+      const float arc_half_w = MIN(area.size.x * 0.30f, third * 3.8f);
+      const float arc_rise = third * 0.22f;
+      for (int i = 0; i < VZLA_STARS; ++i)
+      {
+        const float u = (static_cast<float>(i) / 3.5f) - 1.f; // -1 .. +1 across 8 stars.
+        const Vector2 pos(cx + u * arc_half_w, cy_blue + arc_rise * (u * u - 0.35f));
+        draw_colored_polygon(five_point_star(pos, star_r, inner_r), STAR_WHITE);
+      }
+
+      PackedVector2Array outer = shape;
+      outer.push_back(shape[0]);
+      draw_polyline(outer, UiPalette::INK, EDGE_WIDTH);
+      break;
+    }
+    case STYLE_LOCKED:
+      Facet::panel(*this, Facet::outline(area, seed, STRIP_CUT, STRIP_CHIP), LOCKED_FILL, STRIP_SHADOW);
+      break;
+    case STYLE_LOCKED_SELECTED:
+    {
+      const PackedVector2Array shape = Facet::outline(area, seed, STRIP_CUT, STRIP_CHIP);
+      Facet::panel(*this, shape, LOCKED_SELECTED_FILL, STRIP_SHADOW);
+      PackedVector2Array border = shape;
+      border.push_back(shape[0]);
+      draw_polyline(border, Color(UiPalette::CANDLE, 0.85f), 2.5f);
       break;
     }
     case STYLE_TAG:

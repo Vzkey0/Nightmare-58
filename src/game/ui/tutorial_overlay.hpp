@@ -32,6 +32,7 @@ public:
   static constexpr int BIT_TIP_THROW = 224;
   static constexpr int BIT_TIP_RAGE = 225;
   static constexpr int BIT_TIP_DEATH_MARK = 226;
+  static constexpr int BIT_TIP_GREASE = 228;
 
   void _ready() override;
   void _unhandled_input(const godot::Ref<godot::InputEvent> & event) override;
@@ -52,6 +53,7 @@ public:
   void notify_inventory_opened();
   void notify_interact();
   void notify_used_coffee();
+  void notify_used_grease();
   void notify_chapel_opened();
   void notify_merchant_opened();
   void notify_thrown_machete();
@@ -59,20 +61,20 @@ public:
   void notify_recovered_lochas();
 
   // Contextual state checked each tick so tips fire at the exact right moment.
-  void check_context(float health_ratio, int coffee_count, bool near_chapel, bool near_merchant, bool has_throw, bool has_rage, bool has_death_mark);
+  void check_context(float health_ratio, int coffee_count, bool near_chapel, bool near_merchant, bool has_throw, bool has_rage, bool has_death_mark, bool has_grease);
 
   bool is_core_active() const { return mode == Mode::CoreStep; }
 
 private:
   enum class Mode { Hidden, CoreStep, Tip, QuickRef };
-  enum class TipKind { None, Heal, Chapel, Merchant, Throw, Rage, DeathMark };
+  enum class TipKind { None, Heal, Chapel, Merchant, Throw, Rage, DeathMark, Grease };
 
   static constexpr int CORE_STEPS = 3;
   static constexpr int MAX_TASKS = 3;
 
   void build_ui();
-  void show_core_step(int index);
-  void show_tip(TipKind kind);
+  void show_core_step(int index, bool reset_tasks = true);
+  bool show_tip(TipKind kind);
   void show_quick_ref();
   void hide_card(bool silent);
   void complete_task(int task_index);
@@ -86,6 +88,7 @@ private:
   void clear_quick_rows();
   void add_quick_row(const godot::String & left_text, const godot::String & right_text);
   void set_task_button(int index, const godot::String & pending_text, bool done);
+  bool all_tasks_done() const;
 
   PlayerController * player = nullptr;
   Mode mode = Mode::Hidden;
@@ -119,7 +122,8 @@ private:
   godot::Label * done_label = nullptr;
   godot::Control * pips_row = nullptr;
   godot::ColorRect * pips[CORE_STEPS] = {};
-  godot::Label * footer_label = nullptr;
+  KeyButton * enter_button = nullptr;
+  KeyButton * hide_button = nullptr;
   KeyButton * mini_pill = nullptr;
   godot::Ref<godot::Tween> card_tween;
 };
