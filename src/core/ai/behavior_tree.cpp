@@ -102,12 +102,14 @@ void BehaviorTree::commit(const Decision & decision)
 {
   // The queues are private members of this object, so dropping const is safe.
   AttackQueue * queue = const_cast<AttackQueue *>(queue_for(decision.action));
-  if (queue != nullptr)
+  if (queue != nullptr && !queue->is_empty())
     queue->put(queue->get());
 }
 
 bool BehaviorTree::evaluate(const Node * node, const EnemyContext & context, Decision & decision) const
 {
+  if (node == nullptr)
+    return false;
   const BehaviorNode & data = node->get_key();
 
   if (data.type == BehaviorNodeType::Condition)

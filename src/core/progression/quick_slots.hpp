@@ -8,7 +8,8 @@
 class QuickSlots
 {
 public:
-  static constexpr int CAPACITY = 4;
+  // Room for every consumable in the catalog (7 today) without dropping late-game items like greases.
+  static constexpr int CAPACITY = 12;
 
   void add(ItemId item)
   {
@@ -18,6 +19,20 @@ public:
   }
 
   ItemId current() const { return slots.is_empty() ? NO_ITEM : slots.front(); }
+
+  // Moves an already-held item to the front so the player can equip a consumable from the bag.
+  bool select(ItemId item)
+  {
+    if (!holds(item))
+      return false;
+    for (int turn = static_cast<int>(slots.size()); turn > 0; --turn)
+    {
+      if (slots.front() == item)
+        return true;
+      rotate();
+    }
+    return false;
+  }
 
   // Skips what the player has run out of, unless nothing else is left.
   void next(const Inventory & inventory)
@@ -31,6 +46,19 @@ public:
     }
     if (size > 0)
       rotate();
+  }
+
+  // How many distinct consumables in the bar currently have stock (> 0).
+  int available_count(const Inventory & inventory)
+  {
+    int available = 0;
+    for (int turn = static_cast<int>(slots.size()); turn > 0; --turn)
+    {
+      if (inventory.count(slots.front()) > 0)
+        ++available;
+      rotate();
+    }
+    return available;
   }
 
   // Ends where it started, however the queue is laid out.

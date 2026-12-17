@@ -35,6 +35,9 @@ void PlayerProgress::set_player_name(const std::string & value)
 
 int PlayerProgress::collect(ItemId item, int amount)
 {
+  const ItemCatalog & catalog = ItemCatalog::instance();
+  if (item < 0 || item >= catalog.size() || amount <= 0)
+    return 0;
   if (item == ItemCatalog::COFFEE)
   {
     const int gained = std::min(amount, MAX_COFFEE - coffee_limit);
@@ -43,7 +46,7 @@ int PlayerProgress::collect(ItemId item, int amount)
     return gained;
   }
   items.add(item, amount);
-  if (ItemCatalog::instance()[item].kind == ItemKind::Consumable)
+  if (catalog[item].kind == ItemKind::Consumable)
     quick.add(item);
   return amount;
 }
@@ -86,11 +89,14 @@ Designar::DynArray<ItemId> PlayerProgress::shop_stock() const
 
 bool PlayerProgress::can_buy(ItemId item, Zone zone) const
 {
+  const ItemCatalog & catalog = ItemCatalog::instance();
+  if (item < 0 || item >= catalog.size())
+    return false;
   const Designar::DynArray<ItemId> stock = shop_stock();
   bool offered = false;
   for (Designar::nat_t i = 0; i < stock.size(); ++i)
     offered = offered || stock[i] == item;
-  return offered && wallet >= shop_price(ItemCatalog::instance()[item].value, zone);
+  return offered && wallet >= shop_price(catalog[item].value, zone);
 }
 
 bool PlayerProgress::buy(ItemId item, Zone zone)
@@ -104,7 +110,10 @@ bool PlayerProgress::buy(ItemId item, Zone zone)
 
 bool PlayerProgress::sell(ItemId item, Zone zone)
 {
-  if (ItemCatalog::instance()[item].kind != ItemKind::Collectible || !items.remove(item))
+  const ItemCatalog & catalog = ItemCatalog::instance();
+  if (item < 0 || item >= catalog.size())
+    return false;
+  if (catalog[item].kind != ItemKind::Collectible || !items.remove(item))
     return false;
   wallet += sell_price(item, zone);
   if (carried == item && items.count(item) == 0)
@@ -130,7 +139,8 @@ bool PlayerProgress::learn(int skill, Zone zone)
 
 bool PlayerProgress::wear(ItemId item)
 {
-  if (item == NO_ITEM || ItemCatalog::instance()[item].kind != ItemKind::Outfit || items.count(item) == 0)
+  const ItemCatalog & catalog = ItemCatalog::instance();
+  if (item < 0 || item >= catalog.size() || catalog[item].kind != ItemKind::Outfit || items.count(item) == 0)
     return false;
   outfit = outfit == item ? NO_ITEM : item;
   return true;
