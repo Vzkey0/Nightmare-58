@@ -17,6 +17,8 @@
 #include <core/player/player_actions.hpp>
 #include <core/player/rage.hpp>
 #include <core/player/thrown_weapon.hpp>
+#include <core/progression/bestiary.hpp>
+#include <core/progression/boss_records.hpp>
 #include <core/progression/inflation.hpp>
 #include <core/progression/inventory.hpp>
 #include <core/progression/item_catalog.hpp>
@@ -27,6 +29,7 @@
 #include <core/progression/skill_tree.hpp>
 #include <core/combat/stamina.hpp>
 #include <core/combat/status_effects.hpp>
+#include <core/world/world_tree.hpp>
 
 static void test_skill_tree()
 {
@@ -910,6 +913,43 @@ static void test_quick_slots()
   bag.remove(ItemCatalog::COFFEE, 2);
   slots.next(bag);
   assert(slots.current() == ItemCatalog::COFFEE);
+
+  // All 7 consumables fit together so late-game greases are never silently dropped.
+  const ItemId all_consumables[] = {
+    ItemCatalog::COFFEE,
+    ItemCatalog::CANDLE,
+    ItemCatalog::HALLACA,
+    ItemCatalog::PAPELON,
+    ItemCatalog::HOLY_WATER,
+    ItemCatalog::FIRE_GREASE,
+    ItemCatalog::ICE_GREASE,
+  };
+  Inventory full_bag;
+  QuickSlots full_slots;
+  for (ItemId id : all_consumables)
+  {
+    full_bag.add(id, 1);
+    full_slots.add(id);
+  }
+  assert(full_slots.available_count(full_bag) == 7);
+  for (ItemId id : all_consumables)
+    assert(full_slots.holds(id));
+
+  // Cycling with F reaches both greases.
+  bool saw_fire = false;
+  bool saw_ice = false;
+  for (int step = 0; step < 7; ++step)
+  {
+    saw_fire = saw_fire || full_slots.current() == ItemCatalog::FIRE_GREASE;
+    saw_ice = saw_ice || full_slots.current() == ItemCatalog::ICE_GREASE;
+    full_slots.next(full_bag);
+  }
+  assert(saw_fire && saw_ice);
+
+  // Direct selection from the bag puts the chosen grease in hand.
+  assert(full_slots.select(ItemCatalog::ICE_GREASE));
+  assert(full_slots.current() == ItemCatalog::ICE_GREASE);
+  assert(!full_slots.select(ItemCatalog::CAP));
 }
 
 static void test_loot_table()
@@ -1859,6 +1899,180 @@ static void test_combat_profile_adaptation()
   assert(kiter.silbon_attacks_used[CombatProfile::silbon_attack_index(EnemyAction::BoneThrow)] == 2);
 }
 
+static void test_silbon_heap_fallback_extraction()
+{
+  SilbonAI ai;
+  ai.check_phase_transition(0.25f); // Phase 3: all 7 attacks unlocked.
+
+  const int count = ai.prepare_candidates(3.2f);
+  assert(count >= 4);
+  assert(ai.has_candidate());
+
+  Designar::DynArray<SilbonCandidate> ranked;
+  ai.ranked_candidates(3.2f, ranked);
+  assert(static_cast<int>(ranked.size()) == count);
+  for (Designar::nat_t i = 1; i < ranked.size(); ++i)
+    assert(ranked[i - 1].priority >= ranked[i].priority);
+
+  // Popping candidates from the heap matches the ranked order strictly (supports O(lg k) fallback).
+  for (Designar::nat_t i = 0; i < ranked.size(); ++i)
+    assert(ai.pop_next_attack() == ranked[i].action);
+  assert(!ai.has_candidate());
+  assert(ai.pop_next_attack() == EnemyAction::None);
+}
+
+static void test_combat_profile_sliding_window()
+{
+  CombatProfile p;
+  // Early in the run: player spams light attacks.
+  for (int i = 0; i < 16; ++i)
+    p.record_light_attack();
+  assert(p.recent_window_size() == 16);
+  assert(p.analyze().style == CombatStyle::LightSpammer);
+
+  // Later in the fight: player pivots to constant dodging; sliding FixedQueue (cap 32) adapts immediately.
+  for (int i = 0; i < 28; ++i)
+    p.record_dodge();
+  assert(p.recent_window_size() == static_cast<int>(CombatProfile::RECENT_WINDOW));
+  assert(p.recent_count(CombatEvent::Dodge) == 28);
+  assert(p.analyze().style == CombatStyle::DodgeReliant);
+}
+
+static void test_world_tree_zones()
+{
+  const WorldTree & world = WorldTree::chapter1();
+  assert(world.node_count() == static_cast<int>(WorldNodeId::Count));
+  assert(world.node_for_chapel(WorldTree::AVENUE_CHAPEL_ID) == WorldNodeId::AvenueChapel);
+  assert(world.node_for_chapel(WorldTree::LLANO_CHAPEL_ID) == WorldNodeId::LlanoChapel);
+
+  // Breadcrumb from root to SilbonArena: Chapter1 -> PlainRegion -> SilbonArena.
+  const Designar::DynArray<WorldNodeId> crumb = world.breadcrumb(WorldNodeId::SilbonArena);
+  assert(crumb.size() == 3);
+  assert(crumb[0] == WorldNodeId::Chapter1);
+  assert(crumb[1] == WorldNodeId::PlainRegion);
+  assert(crumb[2] == WorldNodeId::SilbonArena);
+
+  // Before unlocking El Llano, no fast-travel destination is available from AvenueChapel.
+  assert(world.fast_travel_destinations(WorldTree::AVENUE_CHAPEL_ID, false).is_empty());
+
+  // Once unlocked, fast travel connects both chapels bidirectionally via MTreeNode preorder traversal.
+  const Designar::DynArray<ChapelDestination> from_ave = world.fast_travel_destinations(WorldTree::AVENUE_CHAPEL_ID, true);
+  assert(from_ave.size() == 1);
+  assert(from_ave[0].chapel_id == WorldTree::LLANO_CHAPEL_ID);
+
+  const Designar::DynArray<ChapelDestination> from_llano = world.fast_travel_destinations(WorldTree::LLANO_CHAPEL_ID, true);
+  assert(from_llano.size() == 1);
+  assert(from_llano[0].chapel_id == WorldTree::AVENUE_CHAPEL_ID);
+}
+
+static void test_bestiary_trie_prefix_search()
+{
+  const Bestiary & bestiary = Bestiary::catalog();
+  assert(bestiary.size() >= 10);
+
+  // Accent and case folding works seamlessly.
+  assert(Bestiary::normalize("El Silbón") == "el silbon");
+  assert(Bestiary::normalize("Güino") == "guino");
+  assert(bestiary.has_exact("El Silbón"));
+  assert(bestiary.has_exact("silbon"));
+  assert(bestiary.has_prefix("sil"));
+  assert(!bestiary.has_prefix("zzz"));
+
+  const Designar::DynArray<int> sil_hits = bestiary.search_prefix("sil");
+  assert(sil_hits.size() == 1);
+  assert(std::string(bestiary[sil_hits[0]].key) == "silbon");
+
+  const Designar::DynArray<int> gui_hits = bestiary.search_prefix("Güi");
+  assert(gui_hits.size() == 1);
+  assert(std::string(bestiary[gui_hits[0]].key) == "guino");
+
+  const Designar::DynArray<int> all_hits = bestiary.search_prefix("");
+  assert(static_cast<int>(all_hits.size()) == bestiary.size());
+
+  const Designar::DynArray<int> none_hits = bestiary.search_prefix("xyz");
+  assert(none_hits.is_empty());
+
+  // New sorting & beast unlock metadata.
+  assert(bestiary.beast_count() == 5);
+  assert(Bestiary::unlock_bit_for("skeleton") >= 230);
+  assert(Bestiary::unlock_bit_for("silbon") >= 230);
+  assert(Bestiary::unlock_bit_for("chapel") == -1);
+  Designar::DynArray<bool> unlocked;
+  for (int i = 0; i < bestiary.size(); ++i)
+    unlocked.append(std::string(bestiary[i].key) == "guino" || !bestiary.is_beast(i));
+  const Designar::DynArray<int> by_diff = bestiary.sorted(BestiarySort::Difficulty, unlocked);
+  assert(static_cast<int>(by_diff.size()) == bestiary.size());
+  assert(std::string(bestiary[by_diff[0]].key) == "silbon");
+  assert(std::string(bestiary[by_diff[1]].key) == "guino");
+  const Designar::DynArray<int> by_zone = bestiary.sorted(BestiarySort::Zone, unlocked);
+  assert(std::string(bestiary[by_zone[0]].key) == "skeleton");
+  const Designar::DynArray<int> by_unlocked = bestiary.sorted(BestiarySort::Unlocked, unlocked);
+  assert(std::string(bestiary[by_unlocked[0]].key) == "guino");
+}
+
+static void test_boss_records_quicksort_and_ranked_avl()
+{
+  BossRecords records;
+  assert(records.is_empty());
+
+  const int r1 = records.add("El Silbón", "Ana", 120.f, 80, 1);
+  assert(r1 == 1);
+  const int r2 = records.add("El Silbón", "Luis", 85.f, 0, 0); // Faster + no-hit bonus -> rank #1.
+  assert(r2 == 1);
+  const int r3 = records.add("Güino", "Carlos", 60.f, 30, 0);
+  assert(r3 >= 1 && r3 <= 3);
+  assert(records.count() == 3);
+
+  // O(lg n) k-th order-statistic query via RankedAVLTree::select.
+  BossRecord best;
+  assert(records.kth_best(0, best));
+  assert(best.player_name == "Luis");
+
+  // Multi-criteria sorting via Designar::quicksort.
+  const Designar::DynArray<BossRecord> by_time = records.sorted(RecordSort::Fastest);
+  assert(by_time.size() == 3);
+  assert(by_time[0].player_name == "Carlos");
+  assert(by_time[1].player_name == "Luis");
+  assert(by_time[2].player_name == "Ana");
+
+  const Designar::DynArray<BossRecord> by_dmg = records.sorted(RecordSort::LeastDamage);
+  assert(by_dmg[0].player_name == "Luis");
+  assert(by_dmg[0].damage_taken == 0);
+
+  // Serialization round-trip + corrupted input rejection.
+  const std::string saved = records.to_text();
+  BossRecords loaded;
+  assert(loaded.from_text(saved));
+  assert(loaded.count() == 3);
+  BossRecord loaded_best;
+  assert(loaded.kth_best(0, loaded_best));
+  assert(loaded_best.player_name == "Luis");
+  assert(!loaded.from_text("garbage_header 99\nbroken"));
+  assert(loaded.count() == 3); // Unchanged on corrupted input.
+}
+
+static void test_defensive_guards()
+{
+  MenuStack stack;
+  stack.back(); // Must not throw on empty stack.
+  stack.move_cursor(1, 5);
+  for (int i = 0; i < MenuStack::MAX_DEPTH + 4; ++i)
+    stack.open(MenuScreen::Pause); // Must not overflow FixedStack.
+  assert(stack.depth() == MenuStack::MAX_DEPTH);
+
+  LootTable empty_loot;
+  assert(empty_loot.pick(0) == NO_ITEM);
+
+  Inventory inv;
+  assert(inv.count(-1) == 0);
+  assert(inv.count(999) == 0);
+  assert(!inv.remove(-1, 1));
+
+  AttackTurns turns;
+  turns.give_back(); // Must not go negative.
+  assert(turns.available());
+}
+
 int main()
 {
   assert(classify_distance(2.f, 3.f, 8.f) == DistanceRange::Near);
@@ -1878,7 +2092,13 @@ int main()
   test_silbon_timings();
   test_silbon_phases();
   test_silbon_heap_selection();
+  test_silbon_heap_fallback_extraction();
   test_combat_profile_adaptation();
+  test_combat_profile_sliding_window();
+  test_world_tree_zones();
+  test_bestiary_trie_prefix_search();
+  test_boss_records_quicksort_and_ranked_avl();
+  test_defensive_guards();
   test_player_action_lifetime();
   test_player_action_buffer();
   test_player_dodge_cancel();
