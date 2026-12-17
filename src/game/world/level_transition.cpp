@@ -1,5 +1,6 @@
 #include "level_transition.hpp"
 #include <game/player/player_controller.hpp>
+#include <game/ui/tutorial_overlay.hpp>
 #include <game/ui/ui_sounds.hpp>
 
 #include <godot_cpp/classes/canvas_layer.hpp>
@@ -42,6 +43,7 @@ void LevelTransition::trigger(PlayerController & player)
   triggering = true;
 
   player.set_nearby_transition(nullptr);
+  player.remember(TutorialOverlay::BIT_TUTORIAL_DONE);
   player.save_progress();
   Engine::get_singleton()->set_time_scale(1.0);
   UiSounds::play(this, "Accept");

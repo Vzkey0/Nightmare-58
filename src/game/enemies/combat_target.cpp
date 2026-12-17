@@ -103,7 +103,11 @@ void CombatTarget::show_damage(int damage, const Color & color)
   number->set_outline_size(14);
   number->set_modulate(color);
   number->set_outline_modulate(UiPalette::INK);
-  number->set_font(ResourceLoader::get_singleton()->load("res://fonts/Oswald.ttf"));
+  static Ref<Font> oswald_font;
+  if (!oswald_font.is_valid())
+    oswald_font = ResourceLoader::get_singleton()->load("res://fonts/Oswald.ttf");
+  if (oswald_font.is_valid())
+    number->set_font(oswald_font);
   const Vector3 start = UP * (aim_height + BAR_ABOVE_AIM) + Vector3(UtilityFunctions::randf_range(-0.3f, 0.3f), -0.35f, 0);
   number->set_position(start);
   number->set_scale(Vector3(1.8f, 1.8f, 1.8f));

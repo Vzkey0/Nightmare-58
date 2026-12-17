@@ -1,9 +1,11 @@
 #include "vfx_helper.hpp"
 
+#include <godot_cpp/classes/callback_tweener.hpp>
 #include <godot_cpp/classes/cpu_particles3d.hpp>
 #include <godot_cpp/classes/curve.hpp>
 #include <godot_cpp/classes/cylinder_mesh.hpp>
 #include <godot_cpp/classes/gradient.hpp>
+#include <godot_cpp/classes/interval_tweener.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/omni_light3d.hpp>
 #include <godot_cpp/classes/property_tweener.hpp>
@@ -18,6 +20,11 @@
 #include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/core/math.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
+
+#include <string>
+
+#include <array.hpp>
+#include <map.hpp>
 
 using namespace godot;
 
@@ -66,12 +73,41 @@ const char * texture_path_for(VfxHelper::SpriteKind kind)
   return "res://vfx/textures/soft_glow.png";
 }
 
-Ref<Texture2D> load_vfx_texture(const char * path)
+constexpr Designar::nat_t SPRITE_KIND_COUNT = 20;
+
+Ref<Texture2D> load_vfx_texture(VfxHelper::SpriteKind kind)
 {
+  // J-023: direct O(1) cache indexed by SpriteKind avoids repeated ResourceLoader lookups during combat.
+  static Designar::FixedArray<Ref<Texture2D>> cache(SPRITE_KIND_COUNT);
+  const auto idx = static_cast<Designar::nat_t>(kind);
+  if (idx < SPRITE_KIND_COUNT && cache[idx].is_valid())
+    return cache[idx];
+
+  const char * path = texture_path_for(kind);
   ResourceLoader * loader = ResourceLoader::get_singleton();
   if (loader == nullptr || !loader->exists(path))
     return Ref<Texture2D>();
-  return loader->load(path);
+  Ref<Texture2D> tex = loader->load(path);
+  if (idx < SPRITE_KIND_COUNT && tex.is_valid())
+    cache[idx] = tex;
+  return tex;
+}
+
+Ref<Texture2D> load_vfx_texture(const char * path)
+{
+  static Designar::HashMap<std::string, Ref<Texture2D>> path_cache;
+  const std::string key(path);
+  if (const Ref<Texture2D> * cached = path_cache.search(key))
+    if (cached->is_valid())
+      return *cached;
+
+  ResourceLoader * loader = ResourceLoader::get_singleton();
+  if (loader == nullptr || !loader->exists(path))
+    return Ref<Texture2D>();
+  Ref<Texture2D> tex = loader->load(path);
+  if (tex.is_valid())
+    path_cache.insert(key, tex);
+  return tex;
 }
 
 Ref<StandardMaterial3D> make_vfx_material(
@@ -152,7 +188,7 @@ void VfxHelper::spawn_shockwave(
     return;
 
   // 1. Crisp textured additive ring decal hugging the ground.
-  const Ref<Texture2D> ring_tex = load_vfx_texture(texture_path_for(SpriteKind::RingGlow));
+  const Ref<Texture2D> ring_tex = load_vfx_texture(SpriteKind::RingGlow);
   Ref<StandardMaterial3D> quad_mat = make_vfx_material(ring_tex, color, true);
   MeshInstance3D * decal = spawn_ground_quad(host, world_pos, quad_mat, 0.08f);
   decal->set_scale(Vector3(start_radius, start_radius, 1.f));
@@ -271,7 +307,7 @@ void VfxHelper::spawn_sprite_burst(
   if (host == nullptr)
     return;
 
-  const Ref<Texture2D> tex = load_vfx_texture(texture_path_for(kind));
+  const Ref<Texture2D> tex = load_vfx_texture(kind);
   Ref<StandardMaterial3D> mat = make_vfx_material(
     tex,
     Color(1.f, 1.f, 1.f, 1.f),
@@ -363,7 +399,7 @@ void VfxHelper::spawn_slash_arc(
   if (style == SlashStyle::ClawRake)
   {
     // Triple razor claw rake (two layered additive planes: colored aura + white-hot core).
-    const Ref<Texture2D> claw_tex = load_vfx_texture(texture_path_for(SpriteKind::ClawRake));
+    const Ref<Texture2D> claw_tex = load_vfx_texture(SpriteKind::ClawRake);
     Ref<StandardMaterial3D> outer_mat = make_vfx_material(claw_tex, color, true);
     Ref<StandardMaterial3D> core_mat = make_vfx_material(claw_tex, color.lerp(Color(1.f, 1.f, 1.f, color.a), 0.65f), true);
 
@@ -477,7 +513,7 @@ void VfxHelper::spawn_slash_arc(
 
   // Layer 2: Crisp spinning white-hot crescent core (Kenney slash_arc / slash_wide).
   const SpriteKind core_kind = (style == SlashStyle::Blade) ? SpriteKind::SlashArc : SpriteKind::SlashWide;
-  const Ref<Texture2D> core_tex = load_vfx_texture(texture_path_for(core_kind));
+  const Ref<Texture2D> core_tex = load_vfx_texture(core_kind);
   const Color core_color = color.lerp(Color(1.f, 1.f, 1.f, color.a), 0.58f);
   Ref<StandardMaterial3D> core_mat = make_vfx_material(core_tex, core_color, true);
 
@@ -533,7 +569,7 @@ void VfxHelper::spawn_spectral_pillar(
   root->set_global_position(world_pos);
 
   // 1. Outer swirling open-ended energy cylinder (twirl_vortex scrolling up & spinning).
-  const Ref<Texture2D> vortex_tex = load_vfx_texture(texture_path_for(SpriteKind::TwirlVortex));
+  const Ref<Texture2D> vortex_tex = load_vfx_texture(SpriteKind::TwirlVortex);
   Ref<StandardMaterial3D> outer_mat = make_vfx_material(vortex_tex, outer_color, true);
   outer_mat->set_uv1_scale(Vector3(2.f, 1.4f, 1.f));
 
@@ -556,7 +592,7 @@ void VfxHelper::spawn_spectral_pillar(
   root->add_child(outer_mesh);
 
   // 2. Bright counter-rotating inner beam core.
-  const Ref<Texture2D> core_tex = load_vfx_texture(texture_path_for(fiery ? SpriteKind::FlameWisp : SpriteKind::TraceStreak));
+  const Ref<Texture2D> core_tex = load_vfx_texture(fiery ? SpriteKind::FlameWisp : SpriteKind::TraceStreak);
   Ref<StandardMaterial3D> core_mat = make_vfx_material(core_tex, core_color, true);
   core_mat->set_uv1_scale(Vector3(3.f, 1.f, 1.f));
 
@@ -579,7 +615,7 @@ void VfxHelper::spawn_spectral_pillar(
   root->add_child(inner_mesh);
 
   // 3. Rotating ritual ground seal anchored at the base of the pillar.
-  const Ref<Texture2D> seal_tex = load_vfx_texture(texture_path_for(fiery ? SpriteKind::MagicSeal : SpriteKind::RitualRing));
+  const Ref<Texture2D> seal_tex = load_vfx_texture(fiery ? SpriteKind::MagicSeal : SpriteKind::RitualRing);
   Ref<StandardMaterial3D> seal_mat = make_vfx_material(seal_tex, core_color, true);
   Ref<QuadMesh> seal_quad;
   seal_quad.instantiate();
@@ -657,8 +693,8 @@ void VfxHelper::spawn_sonic_rings(
   if (host == nullptr)
     return;
 
-  const Ref<Texture2D> glow_tex = load_vfx_texture(texture_path_for(SpriteKind::RingGlow));
-  const Ref<Texture2D> sharp_tex = load_vfx_texture(texture_path_for(SpriteKind::RingSharp));
+  const Ref<Texture2D> glow_tex = load_vfx_texture(SpriteKind::RingGlow);
+  const Ref<Texture2D> sharp_tex = load_vfx_texture(SpriteKind::RingSharp);
   const int count = CLAMP(ring_count, 1, 5);
 
   for (int i = 0; i < count; ++i)
@@ -744,7 +780,7 @@ void VfxHelper::spawn_ground_slam(
     return;
 
   // 1. Lingering ground scorch/shatter burst decal.
-  const Ref<Texture2D> scorch_tex = load_vfx_texture(texture_path_for(SpriteKind::ScorchImpact));
+  const Ref<Texture2D> scorch_tex = load_vfx_texture(SpriteKind::ScorchImpact);
   Ref<StandardMaterial3D> scorch_mat = make_vfx_material(scorch_tex, accent_color, true);
   MeshInstance3D * scorch = spawn_ground_quad(host, world_pos, scorch_mat, 0.05f);
   scorch->set_scale(Vector3(radius * 0.35f, radius * 0.35f, 1.f));
@@ -811,7 +847,7 @@ void VfxHelper::spawn_hit_impact(
     return;
 
   // 1. Crisp blazing billboard star flare at the exact point of contact.
-  const Ref<Texture2D> star_tex = load_vfx_texture(texture_path_for(SpriteKind::FlareStar));
+  const Ref<Texture2D> star_tex = load_vfx_texture(SpriteKind::FlareStar);
   const Color core_col = color.lerp(Color(1.f, 1.f, 1.f, 1.f), 0.55f);
   Ref<StandardMaterial3D> star_mat = make_vfx_material(star_tex, core_col, true, BaseMaterial3D::BILLBOARD_ENABLED);
 
@@ -838,7 +874,7 @@ void VfxHelper::spawn_hit_impact(
 
   // 2. Directional impact sparks / elemental flame burst.
   const SpriteKind spark_kind = fiery ? SpriteKind::FlameBurst : SpriteKind::SparkHit;
-  const Ref<Texture2D> spark_tex = load_vfx_texture(texture_path_for(spark_kind));
+  const Ref<Texture2D> spark_tex = load_vfx_texture(spark_kind);
   Ref<StandardMaterial3D> smat = make_vfx_material(
     spark_tex,
     Color(1.f, 1.f, 1.f, 1.f),
@@ -899,7 +935,7 @@ void VfxHelper::spawn_ground_telegraph(
   if (host == nullptr)
     return;
 
-  const Ref<Texture2D> seal_tex = load_vfx_texture(texture_path_for(SpriteKind::RitualRing));
+  const Ref<Texture2D> seal_tex = load_vfx_texture(SpriteKind::RitualRing);
   Ref<StandardMaterial3D> mat = make_vfx_material(seal_tex, Color(color.r, color.g, color.b, 0.f), true);
   MeshInstance3D * ring = spawn_ground_quad(host, world_pos, mat, 0.06f);
   ring->set_scale(Vector3(radius * 0.45f, radius * 0.45f, 1.f));
@@ -931,7 +967,7 @@ CPUParticles3D * VfxHelper::create_sprite_particles(
   bool additive,
   float ring_radius)
 {
-  const Ref<Texture2D> tex = load_vfx_texture(texture_path_for(kind));
+  const Ref<Texture2D> tex = load_vfx_texture(kind);
   Ref<StandardMaterial3D> mat = make_vfx_material(
     tex,
     Color(1.f, 1.f, 1.f, 1.f),
@@ -986,4 +1022,203 @@ CPUParticles3D * VfxHelper::create_sprite_particles(
     particles->set_emission_ring_height(0.8f);
   }
   return particles;
+}
+
+void VfxHelper::spawn_boss_dust_dissolve(
+  Node * anchor,
+  Node3D * model,
+  const Color & dust_color,
+  const Color & glow_color,
+  float rise_height,
+  float body_radius,
+  float body_height,
+  float delay,
+  float duration)
+{
+  Node * host = vfx_host(anchor);
+  if (host == nullptr || model == nullptr)
+    return;
+
+  const Vector3 base_pos = model->get_global_position();
+
+  // 1. Duplicate every surface material on the boss model so we can fade & glow safely without
+  // mutating shared .glb resources, then lift the body into the air as it dissipates.
+  Designar::DynArray<Ref<StandardMaterial3D>> mats;
+  Designar::DynArray<MeshInstance3D *> mesh_nodes;
+  const TypedArray<Node> found_meshes = model->find_children("*", "MeshInstance3D", true, false);
+  for (int i = 0; i < found_meshes.size(); ++i)
+  {
+    MeshInstance3D * mi = Object::cast_to<MeshInstance3D>(found_meshes[i]);
+    if (mi == nullptr || !mi->get_mesh().is_valid())
+      continue;
+    mesh_nodes.append(mi);
+    const int surf_count = mi->get_mesh()->get_surface_count();
+    for (int s = 0; s < surf_count; ++s)
+    {
+      Ref<StandardMaterial3D> src = mi->get_active_material(s);
+      if (!src.is_valid())
+        continue;
+      Ref<StandardMaterial3D> dup = src->duplicate();
+      dup->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA);
+      dup->set_cull_mode(BaseMaterial3D::CULL_BACK);
+      dup->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
+      mi->set_surface_override_material(s, dup);
+      mats.append(dup);
+    }
+  }
+
+  const Vector3 base_scale = model->get_scale();
+  Ref<Tween> mtw = model->create_tween()->set_parallel(true);
+  mtw->tween_property(model, NodePath("position:y"), model->get_position().y + rise_height, duration)
+    ->set_delay(delay)
+    ->set_trans(Tween::TRANS_CUBIC)
+    ->set_ease(Tween::EASE_IN_OUT);
+  mtw->tween_property(model, NodePath("scale"), Vector3(base_scale.x * 0.72f, base_scale.y * 1.14f, base_scale.z * 0.72f), duration)
+    ->set_delay(delay)
+    ->set_trans(Tween::TRANS_SINE)
+    ->set_ease(Tween::EASE_IN);
+
+  const Color dust_clear(dust_color.r, dust_color.g, dust_color.b, 0.f);
+  for (Ref<StandardMaterial3D> & mat : mats)
+  {
+    mtw->tween_property(mat.ptr(), NodePath("emission"), glow_color, duration * 0.35f)
+      ->set_delay(delay);
+    mtw->tween_property(mat.ptr(), NodePath("emission_energy_multiplier"), 1.85f, duration * 0.40f)
+      ->set_delay(delay)
+      ->set_trans(Tween::TRANS_SINE)
+      ->set_ease(Tween::EASE_OUT);
+    mtw->tween_property(mat.ptr(), NodePath("emission_energy_multiplier"), 0.f, duration * 0.56f)
+      ->from(1.85f)
+      ->set_delay(delay + duration * 0.42f)
+      ->set_trans(Tween::TRANS_QUAD)
+      ->set_ease(Tween::EASE_IN);
+    mtw->tween_property(mat.ptr(), NodePath("albedo_color"), dust_clear, duration * 0.88f)
+      ->set_delay(delay + duration * 0.12f)
+      ->set_trans(Tween::TRANS_QUAD)
+      ->set_ease(Tween::EASE_IN);
+  }
+  mtw->chain()->tween_callback(Callable(model, "set_visible").bind(false));
+
+  for (MeshInstance3D * mi : mesh_nodes)
+  {
+    Ref<Tween> st = mi->create_tween();
+    st->tween_interval(delay + duration * 0.25f);
+    st->tween_callback(Callable(mi, "set_cast_shadows_setting").bind(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF));
+  }
+
+  // 2. Spawn a multi-layered rising dust/ash column in the level host so particles keep drifting
+  // into the sky even after the boss model disappears or frees itself.
+  Node3D * dust_root = memnew(Node3D);
+  host->add_child(dust_root);
+  dust_root->set_global_position(base_pos + Vector3(0.f, body_height * 0.42f, 0.f));
+
+  const Vector3 box_extents(body_radius * 0.65f, body_height * 0.42f, body_radius * 0.65f);
+
+  auto add_dust_layer = [&](SpriteKind kind, const Color & c0, const Color & c1, int amount, float sprite_size, float lifetime, float speed, float upward_gravity, float spread, bool additive) {
+    CPUParticles3D * p = create_sprite_particles(kind, c0, c1, amount, sprite_size, lifetime, speed, upward_gravity, additive, 0.f);
+    p->set_emission_shape(CPUParticles3D::EMISSION_SHAPE_BOX);
+    p->set_emission_box_extents(box_extents);
+    p->set_direction(Vector3(0.f, 1.f, 0.f));
+    p->set_spread(spread);
+    p->set_param_curve(CPUParticles3D::PARAM_SCALE, make_puff_scale_curve(0.35f, 1.15f, 1.45f));
+    p->set_param_min(CPUParticles3D::PARAM_DAMPING, 0.5f);
+    p->set_param_max(CPUParticles3D::PARAM_DAMPING, 1.15f);
+    p->set_emitting(false);
+    dust_root->add_child(p);
+    return p;
+  };
+
+  CPUParticles3D * ash_puffs = add_dust_layer(
+    SpriteKind::SmokePuff,
+    Color(dust_color.r, dust_color.g, dust_color.b, 0.78f),
+    Color(dust_color.r * 0.65f, dust_color.g * 0.65f, dust_color.b * 0.65f, 0.f),
+    88,
+    0.76f,
+    2.45f,
+    2.1f,
+    1.85f,
+    28.f,
+    false);
+
+  CPUParticles3D * spirit_wisps = add_dust_layer(
+    SpriteKind::SmokeWisp,
+    Color(glow_color.r, glow_color.g, glow_color.b, 0.58f),
+    Color(dust_color.r * 0.5f, dust_color.g * 0.5f, dust_color.b * 0.5f, 0.f),
+    58,
+    0.66f,
+    2.55f,
+    2.6f,
+    2.3f,
+    34.f,
+    true);
+
+  CPUParticles3D * fine_motes = add_dust_layer(
+    SpriteKind::SoftGlow,
+    Color(glow_color.r, glow_color.g, glow_color.b, 0.92f),
+    Color(dust_color.r, dust_color.g, dust_color.b, 0.f),
+    105,
+    0.20f,
+    2.85f,
+    3.1f,
+    2.7f,
+    42.f,
+    true);
+
+  const float emit_start = MAX(0.f, delay * 0.55f);
+  const float emit_end = delay + duration * 0.94f;
+  const float total_life = emit_end + 3.4f;
+
+  // Rise the dust emitter column right along with the ascending boss silhouette.
+  Ref<Tween> dtw = dust_root->create_tween()->set_parallel(true);
+  dtw->tween_property(dust_root, NodePath("position:y"), base_pos.y + body_height * 0.42f + rise_height, duration)
+    ->set_delay(delay)
+    ->set_trans(Tween::TRANS_CUBIC)
+    ->set_ease(Tween::EASE_IN_OUT);
+
+  for (CPUParticles3D * layer : {ash_puffs, spirit_wisps, fine_motes})
+  {
+    Ref<Tween> ltw = layer->create_tween();
+    ltw->tween_interval(emit_start);
+    ltw->tween_callback(Callable(layer, "set_emitting").bind(true));
+    ltw->tween_interval(MAX(0.1f, emit_end - emit_start));
+    ltw->tween_callback(Callable(layer, "set_emitting").bind(false));
+  }
+
+  // Final upward dispersion puff at peak altitude right as the silhouette finishes vanishing.
+  CPUParticles3D * peak_puff = add_dust_layer(
+    SpriteKind::SmokePuff,
+    Color(dust_color.r, dust_color.g, dust_color.b, 0.72f),
+    Color(dust_color.r * 0.55f, dust_color.g * 0.55f, dust_color.b * 0.55f, 0.f),
+    36,
+    0.92f,
+    2.2f,
+    3.4f,
+    2.2f,
+    68.f,
+    false);
+  peak_puff->set_one_shot(true);
+  peak_puff->set_explosiveness_ratio(0.88f);
+  Ref<Tween> peak_tw = peak_puff->create_tween();
+  peak_tw->tween_interval(emit_end);
+  peak_tw->tween_callback(Callable(peak_puff, "set_emitting").bind(true));
+
+  // Soft rising light glow that swells as the boss dissolves into dust and fades away.
+  OmniLight3D * dissolve_light = memnew(OmniLight3D);
+  dissolve_light->set_color(glow_color);
+  dissolve_light->set_param(Light3D::PARAM_ENERGY, 0.f);
+  dissolve_light->set_param(Light3D::PARAM_RANGE, 12.f);
+  dissolve_light->set_param(Light3D::PARAM_SPECULAR, 0.1f);
+  dust_root->add_child(dissolve_light);
+
+  Ref<Tween> lgt = dissolve_light->create_tween();
+  lgt->tween_interval(delay);
+  lgt->tween_property(dissolve_light, NodePath("light_energy"), 3.2f, duration * 0.45f)
+    ->set_trans(Tween::TRANS_SINE)
+    ->set_ease(Tween::EASE_OUT);
+  lgt->tween_property(dissolve_light, NodePath("light_energy"), 0.f, duration * 0.55f)
+    ->set_trans(Tween::TRANS_QUAD)
+    ->set_ease(Tween::EASE_IN);
+
+  Ref<SceneTreeTimer> cleanup_timer = host->get_tree()->create_timer(total_life);
+  cleanup_timer->connect("timeout", Callable(dust_root, "queue_free"));
 }

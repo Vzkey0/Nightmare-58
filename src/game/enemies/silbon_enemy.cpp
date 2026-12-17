@@ -1,9 +1,11 @@
 #include "silbon_enemy.hpp"
 #include "bone_projectile.hpp"
 #include "entity_distance.hpp"
+#include <game/common/safe_guard.hpp>
 #include <game/player/player_controller.hpp>
 #include <game/ui/stat_bar.hpp>
 #include <game/ui/ui_palette.hpp>
+#include <game/world/boss_records_file.hpp>
 #include <game/world/loot_pickup.hpp>
 #include <game/world/music_manager.hpp>
 #include <game/world/vfx_helper.hpp>
@@ -261,7 +263,7 @@ void SilbonEnemy::_process(double delta)
   const float dt = static_cast<float>(delta);
   hud_clock += dt;
   update_health_bar(dt);
-  if (eyes.is_valid())
+  if (eyes.is_valid() && !health.dead())
   {
     if (eye_override)
     {
@@ -429,18 +431,35 @@ void SilbonEnemy::think()
   const bool can_attack = attack_wait <= 0.f && (has_turn || player->attack_turns().available());
   if (can_attack)
   {
-    const EnemyAction picked = ai.select_attack(distance);
+    // J-017: rank all eligible attacks in DeSiGNAR FixedHeap and extract candidates in O(lg k)
+    // until one satisfies facing and line-of-sight constraints (e.g., Scream punishes flanking
+    // when forward attacks are rejected, or close moves replace a blocked BoneThrow).
+    const Vector3 flat = to_player.slide(UP);
+    const bool facing_player = flat.length_squared() < 0.01f ||
+                               flat.normalized().dot(MODEL_FORWARD.rotated(UP, facing_yaw)) >= 0.55f;
+    const bool clear_sight = sees_player();
+
+    ai.prepare_candidates(distance);
+    EnemyAction picked = EnemyAction::None;
+    bool had_unaimed = false;
+    while (ai.has_candidate())
+    {
+      const EnemyAction candidate = ai.pop_next_attack();
+      const bool needs_aim = candidate != EnemyAction::Scream;
+      const bool needs_los = candidate == EnemyAction::BoneThrow || candidate == EnemyAction::SilbonLunge;
+      if (needs_los && !clear_sight)
+        continue;
+      if (needs_aim && !facing_player)
+      {
+        had_unaimed = true;
+        continue;
+      }
+      picked = candidate;
+      break;
+    }
+
     if (picked != EnemyAction::None)
     {
-      const Vector3 flat = to_player.slide(UP);
-      const bool needs_aim = picked != EnemyAction::Scream;
-      const bool aimed = !needs_aim || flat.length_squared() < 0.01f ||
-                         flat.normalized().dot(MODEL_FORWARD.rotated(UP, facing_yaw)) >= 0.55f;
-      if (!aimed)
-      {
-        intent = MoveIntent::Watch;
-        return;
-      }
       intent = MoveIntent::Circle;
       ai.commit_attack(picked);
       if (player != nullptr)
@@ -449,6 +468,11 @@ void SilbonEnemy::think()
         player->mark_combat_profile_dirty();
       }
       start_attack(picked);
+      return;
+    }
+    if (had_unaimed)
+    {
+      intent = MoveIntent::Watch;
       return;
     }
   }
@@ -1044,6 +1068,7 @@ void SilbonEnemy::fall()
 {
   fighting = false;
   player->freeze_inflation(SILBON_ZONE);
+  player->freeze_inflation(Zone::Avenue);
   player->flush_combat_profile();
   end_attack();
   actions.die();
@@ -1061,6 +1086,17 @@ void SilbonEnemy::fall()
   VfxHelper::spawn_spectral_pillar(this, here, Color(1.f, 0.92f, 0.64f, 0.96f), Color(0.95f, 0.68f, 0.28f, 0.84f), 2.4f, 10.f, 1.85f, false);
   VfxHelper::spawn_sonic_rings(this, here, Color(1.f, 0.88f, 0.56f, 0.92f), 9.2f, 4, 0.95f);
   VfxHelper::spawn_sprite_burst(this, here + Vector3(0.f, 1.4f, 0.f), VfxHelper::SpriteKind::SoftGlow, Color(1.f, 0.92f, 0.62f, 0.95f), Color(0.95f, 0.62f, 0.24f, 0.f), 42, 4.6f, 0.42f, 1.55f, 1.8f, true, true, 1.5f);
+  VfxHelper::spawn_boss_dust_dissolve(
+    this,
+    model,
+    Color(0.76f, 0.78f, 0.84f, 0.86f),
+    Color(1.f, 0.90f, 0.62f, 0.94f),
+    2.7f,
+    0.95f,
+    2.6f,
+    0.85f,
+    2.45f);
+  death_timer = 0.f;
   remove_from_group("targets");
   set_collision_layer(0);
   set_collision_mask(LEVEL_MASK);
@@ -1087,6 +1123,13 @@ int SilbonEnemy::reward_lochas() const
 void SilbonEnemy::pay_the_player()
 {
   player->earn(SILBON_REWARD);
+  player->unlock_bestiary("silbon");
+  BossRecordsFile::record_victory(
+    "El Silbón",
+    player->progress().player_name().c_str(),
+    hud_clock,
+    player->combat_profile_data().damage_taken,
+    player->progress().deaths());
 
   // El Silbón always yields the gaita vinyl (the music he stole); the mother's photo awaits ahead.
   const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load("res://scenes/world/loot_pickup.tscn");
@@ -1113,6 +1156,9 @@ void SilbonEnemy::go_down(float delta)
   vertical_speed = is_on_floor() ? 0.f : vertical_speed - GRAVITY * delta;
   set_velocity(Vector3(0, vertical_speed, 0));
   move_and_slide();
+  death_timer += delta;
+  if (death_timer >= 3.6f)
+    queue_free();
 }
 
 void SilbonEnemy::reset()

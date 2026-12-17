@@ -16,6 +16,7 @@
 #include <godot_cpp/classes/shape_cast3d.hpp>
 #include <godot_cpp/classes/spring_arm3d.hpp>
 #include <godot_cpp/variant/string_name.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
 
 #include <game/ui/key_button.hpp>
 
@@ -95,12 +96,15 @@ public:
   void set_nearby_transition(LevelTransition * transition);
   void save_progress();
   void remember(int id); // Saves a one-time world change, such as an opened gate, as a pickup bit.
+  void unlock_bestiary(const char * key);
+  bool is_bestiary_unlocked(int entry_index) const;
   Zone merchant_zone() const;
   bool buy(ItemId item);
   bool sell(ItemId item);
   bool learn(int skill);
   bool wear(ItemId item);
   bool carry(ItemId item);
+  bool select_quick_item(ItemId item);
 
   // For a boss: beating it stops inflation in its zone.
   void freeze_inflation(Zone zone);
@@ -175,12 +179,12 @@ private:
   float yaw_towards(const godot::Node3D * node) const;
   bool sees(const CombatTarget * target) const;
   float view_side(const CombatTarget * target) const;
-  void gather_lock_candidates();
+  godot::TypedArray<godot::Node> gather_lock_candidates();
   void lock_nearest();
   void lock_onto(CombatTarget * target);
   void switch_lock(int direction);
   void release_lock();
-  void update_lock(float delta);
+  void update_lock(float delta, bool allow_input);
 
   static constexpr int ATTACK_CLIPS = 3;
 
@@ -235,6 +239,8 @@ private:
   godot::Ref<godot::StandardMaterial3D> coat_material;
   ItemSlot * item_slot = nullptr;
   ItemSlot * keepsake_slot = nullptr;
+  godot::Label * quick_item_label = nullptr;
+  godot::Ref<godot::Tween> item_slot_tween;
   KeyButton * prompt_label = nullptr;
   godot::Label * toast_label = nullptr;
   godot::Ref<godot::Tween> toast_tween;

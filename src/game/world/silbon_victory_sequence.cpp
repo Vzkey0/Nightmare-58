@@ -23,6 +23,7 @@
 #include <godot_cpp/classes/input.hpp>
 #include <godot_cpp/classes/input_event_mouse.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
+#include <godot_cpp/classes/input_event_mouse_motion.hpp>
 #include <godot_cpp/classes/polygon2d.hpp>
 #include <godot_cpp/classes/property_tweener.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
@@ -72,6 +73,7 @@ constexpr float MUSIC_EXPLORE_DB = -10.5f;
 constexpr float CLUE_LIGHT_ENERGY = 2.4f;
 constexpr float CAM_DAMP_RATE = 3.2f;
 constexpr float FADE_TO_TITLE_TIME = 0.55f;
+constexpr float CLOSURE_INPUT_GUARD = 0.45f;
 constexpr int ROW_CONTINUE = 0;
 constexpr int ROW_TITLE = 1;
 constexpr int CLOSURE_ROWS = 2;
@@ -434,15 +436,13 @@ void SilbonVictorySequence::show_victory_banner(int reward)
 
   Ref<Theme> street_theme = ResourceLoader::get_singleton()->load("res://ui/street_theme.tres");
   Ref<Font> cinzel = ResourceLoader::get_singleton()->load("res://fonts/Cinzel.ttf");
-  Ref<Font> oswald = ResourceLoader::get_singleton()->load("res://fonts/Oswald.ttf");
-  Ref<Texture2D> lochas_icon = ResourceLoader::get_singleton()->load("res://ui/icons/lochas.png");
 
   Control * card = memnew(Control);
-  card->set_anchor_and_offset(SIDE_LEFT, 0.5f, -430.f);
-  card->set_anchor_and_offset(SIDE_RIGHT, 0.5f, 430.f);
-  card->set_anchor_and_offset(SIDE_TOP, 0.13f, 0.f);
-  card->set_anchor_and_offset(SIDE_BOTTOM, 0.13f, 152.f);
-  card->set_pivot_offset(Vector2(430.f, 76.f));
+  card->set_anchor_and_offset(SIDE_RIGHT, 0.5f, 430.f, true);
+  card->set_anchor_and_offset(SIDE_BOTTOM, 0.14f, 102.f, true);
+  card->set_anchor_and_offset(SIDE_LEFT, 0.5f, -430.f, true);
+  card->set_anchor_and_offset(SIDE_TOP, 0.14f, 0.f, true);
+  card->set_pivot_offset(Vector2(430.f, 51.f));
   card->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   if (street_theme.is_valid())
     card->set_theme(street_theme);
@@ -499,52 +499,16 @@ void SilbonVictorySequence::show_victory_banner(int reward)
   title->add_theme_constant_override("shadow_offset_x", 3);
   title->add_theme_constant_override("shadow_offset_y", 4);
   card->add_child(title);
+  (void)reward;
 
-  // Chipped plaster reward tag matching Toast & LochasLabel from the street UI.
-  Control * tag = memnew(Control);
-  tag->set_position(Vector2(170.f, 102.f));
-  tag->set_size(Vector2(520.f, 44.f));
-  tag->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  card->add_child(tag);
-
-  FacetPlate * tag_plate = memnew(FacetPlate);
-  tag_plate->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-  tag_plate->set_style(FacetPlate::STYLE_TAG);
-  tag_plate->set_seed(58);
-  tag_plate->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  tag->add_child(tag_plate);
-
-  HBoxContainer * tag_row = memnew(HBoxContainer);
-  tag_row->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-  tag_row->set_alignment(BoxContainer::ALIGNMENT_CENTER);
-  tag_row->add_theme_constant_override("separation", 10);
-  tag_row->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  tag->add_child(tag_row);
-
-  if (lochas_icon.is_valid())
+  float banner_scale = 1.f;
+  if (get_viewport() != nullptr)
   {
-    TextureRect * icon = memnew(TextureRect);
-    icon->set_texture(lochas_icon);
-    icon->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
-    icon->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
-    icon->set_custom_minimum_size(Vector2(28.f, 28.f));
-    icon->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-    tag_row->add_child(icon);
+    const Vector2 win = get_viewport()->get_visible_rect().size;
+    const float by_h = win.y / DESIGN_HEIGHT;
+    const float by_w = (win.x * 0.92f) / 860.f;
+    banner_scale = CLAMP(MIN(by_h, by_w), 0.52f, 1.35f);
   }
-
-  Label * sub = memnew(Label);
-  sub->set_text(vformat(utf8("+%d lochas  ·  Inflación frenada en El Llano"), reward));
-  sub->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-  sub->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  if (oswald.is_valid())
-    sub->add_theme_font_override("font", oswald);
-  sub->add_theme_font_size_override("font_size", 21);
-  sub->add_theme_color_override("font_color", UiPalette::INK);
-  tag_row->add_child(sub);
-
-  const float banner_scale = get_viewport() != nullptr
-    ? CLAMP(get_viewport()->get_visible_rect().size.y / DESIGN_HEIGHT, 0.65f, 1.35f)
-    : 1.f;
   card->set_scale(Vector2(banner_scale * 1.08f, banner_scale * 1.08f));
   Ref<Tween> enter = create_tween()->set_parallel(true);
   enter->tween_property(banner_root, NodePath("modulate:a"), 1.f, 0.65)
@@ -582,7 +546,7 @@ void SilbonVictorySequence::begin_monologue()
   player->face_towards(clue_pos);
 
   const String pname = String::utf8(player->progress().player_name().c_str());
-  const std::vector<DialogueLine> lines = {
+  const Designar::DynArray<DialogueLine> lines = {
     {String(), utf8("A lo lejos, por primera vez en años, vuelve a sonar un cuatro y una gaita navideña."), false, true},
     {"P", utf8("¿Eso es... un cuatro? Una gaita... como las de diciembre antes de que todo se apagara."), false, false},
     {"P", utf8("El Silbón no solo acechaba el llano. Se había tragado la música de toda esta tierra... y al caer, se la devolvió al pueblo."), false, false},
@@ -614,6 +578,7 @@ void SilbonVictorySequence::show_closure_panel()
   if (stage == Stage::Closure || stage == Stage::Leaving)
     return;
   stage = Stage::Closure;
+  stage_timer = 0.f;
   closure_cursor = ROW_CONTINUE;
 
   if (music_player != nullptr && music_player->is_playing())
@@ -811,20 +776,9 @@ void SilbonVictorySequence::build_closure_ui()
   rule->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   closure_sheet->add_child(rule);
 
-  // Interactive rows right below the rule, matching GameMenu's Sheet/Rows.
-  closure_rows = memnew(VBoxContainer);
-  closure_rows->set_position(Vector2(36.f, 192.f));
-  closure_rows->set_size(Vector2(568.f, 140.f));
-  closure_rows->add_theme_constant_override("separation", 10);
-  closure_rows->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  closure_sheet->add_child(closure_rows);
-
-  FacetPlate::add_row(closure_rows, utf8("Continuar explorando"), true, utf8("Recoger la pista"));
-  FacetPlate::add_row(closure_rows, utf8("Volver al título"), false);
-
-  // Reward tag strip matching the street UI plaques.
+  // Reward tag strip shown once cleanly right under the header rule.
   Control * reward_tag = memnew(Control);
-  reward_tag->set_position(Vector2(36.f, 354.f));
+  reward_tag->set_position(Vector2(36.f, 186.f));
   reward_tag->set_size(Vector2(568.f, 54.f));
   reward_tag->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   closure_sheet->add_child(reward_tag);
@@ -838,10 +792,10 @@ void SilbonVictorySequence::build_closure_ui()
 
   HBoxContainer * reward_row = memnew(HBoxContainer);
   reward_row->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-  reward_row->set_offset(SIDE_LEFT, 18.f);
-  reward_row->set_offset(SIDE_RIGHT, -18.f);
+  reward_row->set_offset(SIDE_LEFT, 12.f);
+  reward_row->set_offset(SIDE_RIGHT, -12.f);
   reward_row->set_alignment(BoxContainer::ALIGNMENT_CENTER);
-  reward_row->add_theme_constant_override("separation", 10);
+  reward_row->add_theme_constant_override("separation", 8);
   reward_row->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   reward_tag->add_child(reward_row);
 
@@ -851,24 +805,24 @@ void SilbonVictorySequence::build_closure_ui()
     licon->set_texture(lochas_icon);
     licon->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
     licon->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_CENTERED);
-    licon->set_custom_minimum_size(Vector2(30.f, 30.f));
+    licon->set_custom_minimum_size(Vector2(26.f, 26.f));
     licon->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
     reward_row->add_child(licon);
   }
 
   Label * reward_label = memnew(Label);
   reward_label->set_theme_type_variation("SignLabel");
-  reward_label->add_theme_font_size_override("font_size", 22);
+  reward_label->add_theme_font_size_override("font_size", 19);
   reward_label->add_theme_color_override("font_color", UiPalette::INK);
-  reward_label->set_text(vformat(utf8("+%d lochas  ·  Inflación frenada en El Llano"), reward_earned));
+  reward_label->set_text(vformat(utf8("+%d lochas  ·  Inflación frenada en la ciudad y El Llano"), reward_earned));
   reward_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
   reward_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   reward_row->add_child(reward_label);
 
-  // Chronicle heading & summary matching GameMenu's ItemName & Detail section.
+  // Chronicle heading & summary.
   Label * section_name = memnew(Label);
-  section_name->set_position(Vector2(36.f, 438.f));
-  section_name->set_size(Vector2(568.f, 42.f));
+  section_name->set_position(Vector2(36.f, 266.f));
+  section_name->set_size(Vector2(568.f, 40.f));
   section_name->set_theme_type_variation("SignLabel");
   section_name->add_theme_font_size_override("font_size", 30);
   section_name->add_theme_color_override("font_color", UiPalette::TERRACOTTA);
@@ -879,37 +833,35 @@ void SilbonVictorySequence::build_closure_ui()
   closure_sheet->add_child(section_name);
 
   ColorRect * sub_rule = memnew(ColorRect);
-  sub_rule->set_position(Vector2(36.f, 484.f));
+  sub_rule->set_position(Vector2(36.f, 310.f));
   sub_rule->set_size(Vector2(568.f, 2.f));
   sub_rule->set_color(Color(UiPalette::TERRACOTTA, 0.45f));
   sub_rule->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   closure_sheet->add_child(sub_rule);
 
   closure_summary = memnew(Label);
-  closure_summary->set_position(Vector2(36.f, 496.f));
-  closure_summary->set_size(Vector2(568.f, 476.f));
+  closure_summary->set_position(Vector2(36.f, 326.f));
+  closure_summary->set_size(Vector2(568.f, 430.f));
   closure_summary->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-  closure_summary->add_theme_font_size_override("font_size", 19);
+  closure_summary->add_theme_font_size_override("font_size", 20);
   closure_summary->add_theme_color_override("font_color", UiPalette::INK);
   String summary_text = utf8(
-    "Con la caída de El Silbón, el cuatro y la gaita vuelven a sonar a lo lejos por primera vez en años.\n"
-    "• La foto de tu madre brilla al norte de la arena.");
+    "Con la caída de El Silbón, el cuatro y la gaita vuelven a sonar sobre el llano por primera vez en años.\n"
+    "• La foto de tu madre brilla al norte de la arena. Acércate para recogerla y abrirla.");
   if (player != nullptr)
   {
     const CombatProfile & cp = player->combat_profile_data();
     const CombatAnalysis ca = cp.analyze();
     summary_text += vformat(
-      utf8("\n\nLECTURA DE EL SILBÓN (combat_profile.json)\n"
-           "• Estilo detectado: %s (%d%%)\n"
-           "• Combate: %d ataques · %d esquives · %d cafés · %.1f m\n"
-           "• Debilidad leída: %s\n"
-           "• Adaptación usada: %s"),
+      utf8("\n\nTU ESTILO EN COMBATE\n"
+           "• Estilo: %s\n"
+           "• %d ataques  ·  %d esquives  ·  %d cafés\n"
+           "• Lectura de El Silbón: %s\n"
+           "• Respuesta del jefe: %s"),
       utf8(ca.style_label),
-      static_cast<int>(Math::round(ca.confidence * 100.f)),
       cp.total_attacks(),
       cp.dodges,
       cp.coffee_heals,
-      cp.avg_combat_distance(),
       utf8(ca.weakness_summary),
       utf8(ca.counter_strategy));
   }
@@ -917,12 +869,22 @@ void SilbonVictorySequence::build_closure_ui()
   closure_summary->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   closure_sheet->add_child(closure_summary);
 
-  // KeyButton hints seated on the terracotta baseboard, identical to GameMenu.
+  // Action choices cleanly seated at the bottom above the terracotta baseboard.
+  closure_rows = memnew(VBoxContainer);
+  closure_rows->set_position(Vector2(36.f, 800.f));
+  closure_rows->set_size(Vector2(568.f, 140.f));
+  closure_rows->add_theme_constant_override("separation", 10);
+  closure_rows->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  closure_sheet->add_child(closure_rows);
+
+  FacetPlate::add_row(closure_rows, utf8("Continuar explorando"), true, utf8("Ver la foto"));
+  FacetPlate::add_row(closure_rows, utf8("Volver al menú principal"), false);
+
+  // KeyButton hints seated on the terracotta baseboard, reflecting the exact active choice.
   closure_hint_accept = memnew(KeyButton);
   closure_hint_accept->set_position(Vector2(36.f, 998.f));
   closure_hint_accept->set_size(Vector2(320.f, 46.f));
   closure_sheet->add_child(closure_hint_accept);
-  closure_hint_accept->set_text(utf8("E  Elegir"));
 
   closure_hint_back = memnew(KeyButton);
   closure_hint_back->set_position(Vector2(360.f, 998.f));
@@ -930,6 +892,7 @@ void SilbonVictorySequence::build_closure_ui()
   closure_hint_back->set_align(2);
   closure_sheet->add_child(closure_hint_back);
   closure_hint_back->set_text(utf8("Esc  Explorar"));
+  update_closure_hints();
 
   // Compute docked placement, then slide in from lower-right exactly like GameMenu::slide_sheet(true).
   place_closure_stage();
@@ -977,7 +940,15 @@ void SilbonVictorySequence::select_closure_row(int next)
   FacetPlate::select_row(closure_rows, closure_cursor, false);
   closure_cursor = next;
   FacetPlate::select_row(closure_rows, closure_cursor, true);
+  update_closure_hints();
   UiSounds::play(this, "Move");
+}
+
+void SilbonVictorySequence::update_closure_hints()
+{
+  if (closure_hint_accept == nullptr)
+    return;
+  closure_hint_accept->set_text(closure_cursor == ROW_CONTINUE ? utf8("E  Explorar") : utf8("E  Ir al menú"));
 }
 
 void SilbonVictorySequence::accept_closure()
@@ -1060,6 +1031,10 @@ void SilbonVictorySequence::_unhandled_input(const Ref<InputEvent> & event)
   if (stage != Stage::Closure || !event.is_valid())
     return;
 
+  // Brief guard while the closure sheet slides in so leftover dialogue presses/cursor position never misfire.
+  if (stage_timer < CLOSURE_INPUT_GUARD)
+    return;
+
   // Mouse hover and click on closure rows and footer KeyButtons.
   const InputEventMouse * mouse = Object::cast_to<InputEventMouse>(*event);
   if (mouse != nullptr && closure_rows != nullptr)
@@ -1078,14 +1053,23 @@ void SilbonVictorySequence::_unhandled_input(const Ref<InputEvent> & event)
     const bool over_accept = closure_hint_accept != nullptr && closure_hint_accept->get_global_transform().xform(closure_hint_accept->plate_rect()).has_point(at);
     const bool over_back = closure_hint_back != nullptr && closure_hint_back->get_global_transform().xform(closure_hint_back->plate_rect()).has_point(at);
 
-    if (hovered >= 0 && hovered != closure_cursor)
+    if (Object::cast_to<InputEventMouseMotion>(*event) != nullptr && hovered >= 0 && hovered != closure_cursor)
       select_closure_row(hovered);
     Input::get_singleton()->set_default_cursor_shape((hovered >= 0 || over_accept || over_back) ? Input::CURSOR_POINTING_HAND : Input::CURSOR_ARROW);
 
     const InputEventMouseButton * button = Object::cast_to<InputEventMouseButton>(*event);
     if (button != nullptr && button->is_pressed() && button->get_button_index() == MOUSE_BUTTON_LEFT)
     {
-      if (hovered >= 0 || over_accept)
+      if (hovered >= 0)
+      {
+        if (hovered != closure_cursor)
+          select_closure_row(hovered);
+        if (closure_hint_accept != nullptr)
+          closure_hint_accept->press();
+        get_viewport()->set_input_as_handled();
+        accept_closure();
+      }
+      else if (over_accept)
       {
         if (closure_hint_accept != nullptr)
           closure_hint_accept->press();
@@ -1179,11 +1163,12 @@ void SilbonVictorySequence::update_camera_targets(float delta)
 
   if (stage == Stage::DeathBeat)
   {
-    // Wide dramatic side-3/4 frame watching El Silbón drop the sack and collapse.
+    // Wide dramatic side-3/4 frame watching El Silbón collapse and ascend skyward into dust.
     const float orbit = Math::sin(stage_timer * 0.35f) * 0.9f;
+    const float rise = CLAMP((stage_timer - 0.85f) / 2.45f, 0.f, 1.f);
     const Vector3 mid = player_pos.lerp(boss_pos, 0.62f);
     desired_eye = mid - to_boss * 4.4f + right_boss * (4.2f + orbit) + UP * 2.4f;
-    desired_target = boss_pos + UP * 1.15f;
+    desired_target = boss_pos + UP * Math::lerp(1.25f, 3.1f, rise * rise * (3.f - 2.f * rise));
   }
   else if (stage == Stage::Monologue && !look_at_clue)
   {

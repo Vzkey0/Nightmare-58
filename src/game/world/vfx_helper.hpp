@@ -162,4 +162,17 @@ godot::CPUParticles3D * create_sprite_particles(
   float gravity,
   bool additive = true,
   float ring_radius = 0.65f);
+
+// Boss death banishment: after a short collapse beat, lifts the boss model into the air while
+// dissolving its surfaces into ash/glow and streaming rising clouds of dust & motes skyward.
+void spawn_boss_dust_dissolve(
+  godot::Node * anchor,
+  godot::Node3D * model,
+  const godot::Color & dust_color,
+  const godot::Color & glow_color,
+  float rise_height = 2.6f,
+  float body_radius = 1.0f,
+  float body_height = 2.4f,
+  float delay = 0.85f,
+  float duration = 2.45f);
 }

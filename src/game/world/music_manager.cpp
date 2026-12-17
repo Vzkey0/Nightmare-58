@@ -113,8 +113,9 @@ Ref<AudioStream> MusicManager::load_stream(const String & path, bool loop)
     return Ref<AudioStream>();
 
   const String key = (loop ? "L:" : "S:") + path;
-  if (stream_cache.has(key))
-    return stream_cache[key];
+  const std::string std_key(key.utf8().get_data());
+  if (const Ref<AudioStream> * cached = stream_cache.search(std_key))
+    return *cached;
 
   Ref<AudioStream> stream;
   if (ResourceLoader::get_singleton()->exists(path))
@@ -127,7 +128,7 @@ Ref<AudioStream> MusicManager::load_stream(const String & path, bool loop)
     Ref<AudioStreamOggVorbis> ogg = stream;
     if (ogg.is_valid())
       ogg->set_loop(loop);
-    stream_cache.insert(key, stream);
+    stream_cache.insert(std_key, stream);
   }
   return stream;
 }

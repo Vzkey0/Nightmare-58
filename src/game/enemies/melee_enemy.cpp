@@ -3,6 +3,8 @@
 #include <game/player/player_controller.hpp>
 #include <game/ui/stat_bar.hpp>
 
+#include <game/common/safe_guard.hpp>
+#include <game/world/boss_records_file.hpp>
 #include <game/world/loot_pickup.hpp>
 #include <game/world/music_manager.hpp>
 #include <game/world/vfx_helper.hpp>
@@ -239,7 +241,7 @@ void MeleeEnemy::_process(double delta)
   const float dt = static_cast<float>(delta);
   hud_clock += dt;
   update_health_bar(dt);
-  if (eyes.is_valid())
+  if (eyes.is_valid() && !health.dead())
     eyes->set_emission_energy_multiplier(actions.winding_up() ? EYE_FLARE : EYE_REST);
   if (profile.boss && fighting && !health.dead() && enraged)
   {
@@ -716,6 +718,8 @@ void MeleeEnemy::take_hit(int damage, const Vector3 & attacker, const Vector3 & 
 
 void MeleeEnemy::fall()
 {
+  fighting = false;
+  death_timer = 0.f;
   if (profile.boss)
   {
     if (fury_aura != nullptr)
@@ -726,6 +730,16 @@ void MeleeEnemy::fall()
     const Vector3 here = get_global_position();
     VfxHelper::spawn_spectral_pillar(this, here, Color(1.f, 0.68f, 0.24f, 0.94f), Color(0.92f, 0.24f, 0.08f, 0.82f), 2.1f, 8.2f, 1.55f, true);
     VfxHelper::spawn_ground_slam(this, here, Color(1.f, 0.52f, 0.18f, 0.90f), Color(0.42f, 0.34f, 0.28f, 0.78f), 6.6f, 0.72f);
+    VfxHelper::spawn_boss_dust_dissolve(
+      this,
+      model,
+      Color(0.46f, 0.40f, 0.36f, 0.86f),
+      Color(1.f, 0.48f, 0.14f, 0.94f),
+      2.3f,
+      1.35f,
+      2.0f,
+      0.80f,
+      2.40f);
   }
   else
   {
@@ -756,26 +770,61 @@ void MeleeEnemy::burn(int damage)
 
 void MeleeEnemy::pay_the_player()
 {
-  player->earn(profile.reward);
+  N58::safe_call("MeleeEnemy::pay_the_player", [&]() {
+    player->earn(profile.reward);
+    player->unlock_bestiary(profile.model);
+    if (profile.boss)
+    {
+      BossRecordsFile::record_victory(
+        "Güino",
+        player->progress().player_name().c_str(),
+        hud_clock,
+        player->combat_profile_data().damage_taken,
+        player->progress().deaths());
+      const int gained = player->progress().bounty(profile.reward);
+      player->show_tutorial_toast(vformat(String::utf8("¡Güino derrotado! +%d lochas · Inflación frenada en la Avenida"), gained));
+    }
 
-  const LootTable & table = profile.loot();
-  const ItemId item = table.pick(UtilityFunctions::randi() % table.total_weight());
-  if (item == NO_ITEM)
-    return;
+    const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load("res://scenes/world/loot_pickup.tscn");
+    const LootTable & table = profile.loot();
+    if (table.total_weight() > 0)
+    {
+      const ItemId item = table.pick(UtilityFunctions::randi() % table.total_weight());
+      if (item != NO_ITEM)
+      {
+        LootPickup * pickup = Object::cast_to<LootPickup>(scene->instantiate());
+        pickup->set_item_key(ItemCatalog::instance()[item].key);
+        get_parent()->add_child(pickup);
+        pickup->set_global_position(get_global_position());
+      }
+    }
 
-  const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load("res://scenes/world/loot_pickup.tscn");
-  LootPickup * pickup = Object::cast_to<LootPickup>(scene->instantiate());
-  pickup->set_item_key(ItemCatalog::instance()[item].key);
-  get_parent()->add_child(pickup);
-  pickup->set_global_position(get_global_position());
+    // Güino also leaves a permanent +1 coffee charge (or holy water if already at max coffee) to prepare for El Llano.
+    if (profile.boss)
+    {
+      const ItemId bonus = player->progress().coffee_capacity() < PlayerProgress::MAX_COFFEE
+        ? ItemCatalog::COFFEE
+        : ItemCatalog::HOLY_WATER;
+      LootPickup * bonus_pickup = Object::cast_to<LootPickup>(scene->instantiate());
+      bonus_pickup->set_item_key(ItemCatalog::instance()[bonus].key);
+      get_parent()->add_child(bonus_pickup);
+      bonus_pickup->set_global_position(get_global_position() + Vector3(0.9f, 0.f, 0.f));
+    }
+  });
 }
 
 void MeleeEnemy::go_down(float delta)
 {
-  // The body stays where it fell until the player rests or dies.
+  // Regular enemies stay where they fell until rest/death; bosses ascend into dust and vanish.
   vertical_speed = is_on_floor() ? 0.f : vertical_speed - GRAVITY * delta;
   set_velocity(Vector3(0, vertical_speed, 0));
   move_and_slide();
+  if (profile.boss)
+  {
+    death_timer += delta;
+    if (death_timer >= 3.6f)
+      queue_free();
+  }
 }
 
 // The souls rule: dying or resting puts the whole street back, so the player never respawns
