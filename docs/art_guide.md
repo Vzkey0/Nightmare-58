@@ -454,8 +454,7 @@ con balcones, casas de ladrillo con escaleras, comercios cerrados, hiedra densa,
 autobús y carros abandonados, postes con cables caídos, charcos, escombros detrás del
 inicio, torre escalonada y el Ávila al fondo.
 
-**Recorrido:** toda la zona tiene arte. Lo que todavía no existe (la radio, las pintadas legibles, el
-padre y el modelo del bachaquero) queda marcado con cápsulas y letreros en
+**Recorrido:** toda la zona cuenta con arte 3D (incluidos El Padre y El Bachaquero). Los marcadores auxiliares de referencia viven en
 [avenue_markers.tscn](../game/scenes/avenue_markers.tscn).
 
 | Tramo | Dónde (x, z en Godot) | Qué hay |
@@ -465,7 +464,7 @@ padre y el modelo del bachaquero) queda marcado con cápsulas y letreros en
 | Callejón del terremoto | 30 a 130, de -99 a -125 | Zigzag entre edificios agrietados, la casa partida, tres esqueletos y pintadas |
 | Plazoleta de la capilla | 130 a 160, de -94 a -140 | Capilla y padre: aquí se descansa por primera vez. El portón abre la callejuela hacia la plaza |
 | Calle a la catedral | 160 a 260, de -105 a -140 | Bachaquero, mercado de lonas con dos ratas, cancha con dos perros, una rata entre los carros, dos esqueletos y el café antes del jefe |
-| Plaza de la catedral | 260 a 312, de -85 a -145 | Güino frente a su guarida, y la puerta trancada de la catedral, salida a la selva |
+| Plaza de la catedral | 260 a 312, de -85 a -145 | Güino frente a su guarida, y el paso hacia El Llano |
 
 Al otro lado de la torre, el Ávila empieza en z = -170, así que el recorrido gira al este antes de
 llegar. La lluvia va con el jugador para cubrir toda la zona.

@@ -200,7 +200,7 @@ En Windows, el archivo debe llamarse `nightmare58.windows.template_debug.x86_64.
 Si le falta `x86_64`, Godot no lo cargará: abre la terminal desde el menú Inicio o
 desde VS Code, no desde otro Bash.
 
-Probado en Windows. En Linux falta probarlo.
+Probado en Windows, GNU/Linux y macOS (verificado en CI).
 
 ### Abrir en Godot
 
@@ -209,12 +209,8 @@ Probado en Windows. En Linux falta probarlo.
 3. Pulsa **Importar y editar**.
 4. Pulsa F5.
 
-Si todo salió bien, la salida de Godot muestra:
-
-```text
-DeSiGNAR OK: 3 elements
-Exception caught: List is empty
-```
+Si todo salió bien, el juego abre directamente en la pantalla de título de Nightmare 58.
+También puedes verificar el núcleo desde terminal ejecutando `./build/nightmare58_cli` (o `.exe` en Windows).
 
 ## 4. Cómo está organizado
 

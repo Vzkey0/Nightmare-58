@@ -1,6 +1,5 @@
 build/
 build-*/
-entrega/
 *.exe
 *.o
 *.obj

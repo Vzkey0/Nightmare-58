@@ -18,12 +18,11 @@ Una ficha por decisión, según [Convenciones.md](Convenciones.md).
 - **Conclusión:** por qué esta opción gana en este caso
 ```
 
-## Pendientes
+## Resumen de decisiones
 
-Decisiones tomadas en el PDD que aún no tienen ficha. Cada una se justifica al
-implementarse.
+Mapa de subsistemas, estructura o algoritmo previsto inicialmente y ficha que lo justifica.
 
-| Sistema | Propuesta del PDD | Ficha |
+| Sistema | Propuesta inicial | Ficha |
 |---|---|---|
 | Zonas y viaje rápido | Árbol n-ario | J-020 (`Designar::MTreeNode`) |
 | Combos y estados alterados | Listas | J-016 (`SLList` para estados alterados); J-024 (`FixedArray` para combo) |
@@ -73,13 +72,13 @@ implementarse.
 - **Estado:** Aceptada
 - **Código:** `src/core/ai/behavior_tree.hpp`, `BehaviorTree::root`
 - **Crítico:** Sí. `decide` corre de forma constante: 10 veces por segundo y enemigo (J-005)
-- **Datos:** 15 nodos en el árbol del PDD y 26 en el del esqueleto; máximo por definir
+- **Datos:** 15 nodos en el árbol base y 26 en el del esqueleto; máximo por definir
 - **Operaciones:** crear el árbol una vez y recorrer los hijos en orden. Domina el
   recorrido
 - **Elegida:** `MTreeNode`. Evaluar es `O(n)` en el peor caso y no reserva memoria
 - **Descartadas:** `DynArray` con índices al primer hijo y al hermano derecho obliga a
   mantener esos índices a mano y fue más lento en esta medición. `SLList` de hijos,
-  propuesta inicial del PDD, no se midió: exige una lista por nodo y `MTreeNode` ya da
+  propuesta inicial del diseño, no se midió: exige una lista por nodo y `MTreeNode` ya da
   los hijos enlazados y en orden
 - **Medición:** Intel Core i5-13420H, Windows 11, GCC UCRT64, modo Release, con
   `benchmarks/behavior_tree_benchmark.cpp`. Peor caso, visitando todas las ramas. Mediana
@@ -252,7 +251,7 @@ implementarse.
 
 ## J-010: Tabla de loot con recorrido lineal
 
-- **Estado:** Aceptada. Cambia lo propuesto en el PDD (`binary_search`)
+- **Estado:** Aceptada. Cambia la propuesta inicial (`binary_search`)
 - **Código:** `src/core/progression/loot_table.hpp`, `LootTable::pick`
 - **Crítico:** No. Corre una vez por enemigo muerto
 - **Datos:** 8 entradas por tabla; se midió con 6 y 60
@@ -319,7 +318,7 @@ implementarse.
 
 ## J-013: Objeto rápido con `FixedQueue`
 
-- **Estado:** Aceptada. Cambia lo propuesto en el PDD (lista recorrida en círculo)
+- **Estado:** Aceptada. Cambia la propuesta inicial (lista recorrida en círculo)
 - **Código:** `src/core/progression/quick_slots.hpp`, `QuickSlots::slots`
 - **Crítico:** No. Corre al pulsar el botón
 - **Datos:** 12 espacios como máximo (`QuickSlots::CAPACITY = 12`, cubriendo los 7 consumibles actuales del capítulo 1 con margen para capítulos futuros)
@@ -416,7 +415,7 @@ implementarse.
   - Recorrido lineal del máximo: fue más rápido al pedir solo un ganador (~8–10 ns frente a ~24–25 ns con
     `k = 7`), pero no conserva una cola de prioridad para respaldos (`extract` en `O(lg k)`) y obliga a
     re-escanear si se descarta la primera opción.
-  - `binary_search` para fases (propuesta inicial del PDD): con solo 3 fases fijas (2 umbrales: 66 % y 33 %),
+  - `binary_search` para fases (propuesta inicial): con solo 3 fases fijas (2 umbrales: 66 % y 33 %),
     dos comparaciones directas son `O(1)`, sin tabla adicional y con semántica monótona explícita.
 - **Medición:** Intel Core i5-13420H, Windows 11, GCC UCRT64, modo Release (`-O2 -DNDEBUG`), con
   `benchmarks/silbon_ai_benchmark.cpp`. Mediana de 101 muestras de 2 000 consultas, en tres ejecuciones, en
@@ -485,10 +484,10 @@ implementarse.
 - **Crítico:** No. Corre al acercarse o interactuar con una capilla
 - **Datos:** 8 nodos en el capítulo 1 (`Capítulo 1 → Regiones → Capillas / Subzonas`); crecerá a unas decenas al añadir los capítulos siguientes
 - **Operaciones:** recorrer el árbol en preorden (`O(n)`) podando ramas aún bloqueadas (como El Llano antes de descubrirlo) para listar las capillas disponibles para viaje rápido, y reconstruir la ruta jerárquica hasta la raíz subiendo por `get_parent()` (`O(h)`)
-- **Elegida:** `Designar::MTreeNode<WorldZoneInfo>`, tal como se definió en `docs/PDD.md` §5. Modela directamente la contención capítulo → región → subzona/capilla con cualquier número de hijos y reemplaza condiciones `if/else` fijas al agregar nuevas regiones
+- **Elegida:** `Designar::MTreeNode<WorldZoneInfo>`. Modela directamente la contención capítulo → región → subzona/capilla con cualquier número de hijos y reemplaza condiciones `if/else` fijas al agregar nuevas regiones
 - **Descartadas:** condiciones fijas entre 2 capillas en `PlayerController` (no escalan al agregar más regiones ni representan la jerarquía del mundo); un arreglo plano con índice al padre obligaría a mantener los enlaces manualmente
 - **Medición:** No aplica. No es código crítico y con decenas de nodos el recorrido en preorden es despreciable (misma estructura `MTreeNode` ya medida en J-002 a ~10 ns para 16 nodos)
-- **Conclusión:** cumple exactamente la propuesta de árbol n-ario de zonas del PDD con la misma estructura `MTreeNode` de DeSiGNAR que usa el árbol de habilidades (J-001).
+- **Conclusión:** cumple exactamente el diseño de árbol n-ario de zonas con la misma estructura `MTreeNode` de DeSiGNAR que usa el árbol de habilidades (J-001).
 
 ## J-021: Ventana deslizante de telemetría adaptativa con `Designar::FixedQueue`
 
