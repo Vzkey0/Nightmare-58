@@ -38,30 +38,42 @@ Inventory::Inventory()
 
 void Inventory::add(ItemId item, int amount)
 {
-  if (counts[item] == 0)
-    orders[item] = next_order++;
-  counts[item] += amount;
+  if (!valid(item) || amount <= 0)
+    return;
+  const auto idx = static_cast<Designar::nat_t>(item);
+  if (counts[idx] == 0)
+    orders[idx] = next_order++;
+  counts[idx] += amount;
 }
 
 bool Inventory::remove(ItemId item, int amount)
 {
-  if (counts[item] < amount)
+  if (!valid(item) || amount <= 0)
     return false;
-  counts[item] -= amount;
+  const auto idx = static_cast<Designar::nat_t>(item);
+  if (counts[idx] < amount)
+    return false;
+  counts[idx] -= amount;
   return true;
 }
 
 void Inventory::set(ItemId item, int amount)
 {
-  if (counts[item] == 0 && amount > 0)
-    orders[item] = next_order++;
-  counts[item] = amount;
+  if (!valid(item) || amount < 0)
+    return;
+  const auto idx = static_cast<Designar::nat_t>(item);
+  if (counts[idx] == 0 && amount > 0)
+    orders[idx] = next_order++;
+  counts[idx] = amount;
 }
 
 void Inventory::restore(ItemId item, int amount, int order)
 {
-  counts[item] = amount;
-  orders[item] = order;
+  if (!valid(item) || amount < 0)
+    return;
+  const auto idx = static_cast<Designar::nat_t>(item);
+  counts[idx] = amount;
+  orders[idx] = order;
   next_order = std::max(next_order, order + 1);
 }
 

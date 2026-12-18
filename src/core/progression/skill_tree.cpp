@@ -5,6 +5,8 @@ using Node = Designar::MTreeNode<Skill>;
 // J-001: O(n) traversal; it does not run per frame and the tree has few skills.
 static Node * find(Node * node, int id)
 {
+  if (node == nullptr)
+    return nullptr;
   if (node->get_key().id == id)
     return node;
 
@@ -76,7 +78,7 @@ bool SkillTree::is_unlocked(int id) const
 bool SkillTree::can_unlock(int id, int points) const
 {
   const Node * node = find(root, id);
-  if (node == nullptr || node->get_key().unlocked)
+  if (node == nullptr || node->get_key().unlocked || node->get_parent() == nullptr)
     return false;
 
   return node->get_parent()->get_key().unlocked
@@ -85,10 +87,13 @@ bool SkillTree::can_unlock(int id, int points) const
 
 bool SkillTree::unlock(int id, int & points)
 {
-  if (!can_unlock(id, points))
+  Node * node = find(root, id);
+  if (node == nullptr || node->get_key().unlocked || node->get_parent() == nullptr)
+    return false;
+  if (!node->get_parent()->get_key().unlocked || points < node->get_key().cost)
     return false;
 
-  Skill & skill = find(root, id)->get_key();
+  Skill & skill = node->get_key();
   skill.unlocked = true;
   points -= skill.cost;
   return true;

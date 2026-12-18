@@ -11,9 +11,8 @@ const LootTable & skeleton_loot()
     loot.add(ItemCatalog::COFFEE, 2);
     loot.add(ItemCatalog::CANDLE, 8);
     loot.add(catalog.find("gaita_vinyl"), 4);
-    loot.add(catalog.find("baseball_card"), 4);
-    loot.add(catalog.find("domino_tile"), 5);
-    loot.add(catalog.find("family_photo"), 2);
+    loot.add(catalog.find("baseball_card"), 5);
+    loot.add(catalog.find("domino_tile"), 6);
     return loot;
   }();
   return table;

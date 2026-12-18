@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/json.hpp>
+#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -18,6 +19,12 @@ namespace
 {
 const char * const USER_MIRROR_PATH = "user://combat_profile.json";
 const char * const PROJECT_MIRROR_PATH = "res://combat_profile.json";
+
+bool running_in_editor()
+{
+  OS * os = OS::get_singleton();
+  return os != nullptr && os->has_feature("editor");
+}
 
 String slot_profile_path(int slot)
 {
@@ -202,9 +209,10 @@ bool CombatProfileFile::write(const CombatProfile & profile, const String & play
 
   const bool slot_ok = write_text_atomic(slot_profile_path(SaveFile::active_slot()), json_text);
   write_text_atomic(USER_MIRROR_PATH, json_text);
-  // Best-effort live showcase copy inside the project folder (c:/Nightmare-58/game/combat_profile.json)
-  // so it can be opened directly in an editor during a presentation.
-  write_text_atomic(PROJECT_MIRROR_PATH, json_text);
+  // Best-effort live showcase copy inside the project folder only when running from the editor
+  // (in exported builds res:// is read-only inside the .pck).
+  if (running_in_editor())
+    write_text_atomic(PROJECT_MIRROR_PATH, json_text);
   return slot_ok;
 }
 
@@ -227,17 +235,19 @@ bool CombatProfileFile::read(CombatProfile & profile)
 
 bool CombatProfileFile::reload_live_json(CombatProfile & profile)
 {
-  // Prefer the project-root showcase JSON if it exists (easy to edit live during demos),
-  // otherwise fall back to user://combat_profile.json or the active slot file.
-  const char * const candidates[] = {PROJECT_MIRROR_PATH, USER_MIRROR_PATH};
-  for (const char * path : candidates)
+  // In editor builds prefer the project-root showcase JSON (easy to edit live during demos);
+  // in exported builds res:// is read-only, so always prefer user://combat_profile.json.
+  if (running_in_editor() && FileAccess::file_exists(PROJECT_MIRROR_PATH))
   {
-    if (FileAccess::file_exists(path))
-    {
-      const String text = FileAccess::get_file_as_string(path);
-      if (deserialize_profile(text, profile))
-        return true;
-    }
+    const String text = FileAccess::get_file_as_string(PROJECT_MIRROR_PATH);
+    if (deserialize_profile(text, profile))
+      return true;
+  }
+  if (FileAccess::file_exists(USER_MIRROR_PATH))
+  {
+    const String text = FileAccess::get_file_as_string(USER_MIRROR_PATH);
+    if (deserialize_profile(text, profile))
+      return true;
   }
   return read(profile);
 }
@@ -252,7 +262,7 @@ void CombatProfileFile::erase_slot(int slot)
 String CombatProfileFile::showcase_path()
 {
   ProjectSettings * ps = ProjectSettings::get_singleton();
-  if (FileAccess::file_exists(PROJECT_MIRROR_PATH))
+  if (running_in_editor() && FileAccess::file_exists(PROJECT_MIRROR_PATH))
     return ps != nullptr ? ps->globalize_path(PROJECT_MIRROR_PATH) : String(PROJECT_MIRROR_PATH);
   return ps != nullptr ? ps->globalize_path(USER_MIRROR_PATH) : String(USER_MIRROR_PATH);
 }

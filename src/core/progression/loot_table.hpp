@@ -19,9 +19,17 @@ public:
   // roll goes from 0 to total_weight() - 1. The caller rolls, so the table can be tested.
   ItemId pick(int roll) const
   {
+    if (entries.is_empty() || total <= 0)
+      return NO_ITEM;
+    if (roll < 0)
+      roll = 0;
+    else if (roll >= total)
+      roll = total - 1;
+
     // J-010: a straight scan beats a binary search at this size, by not missing branches.
-    int at = 0;
-    while (entries[at].upper <= roll)
+    Designar::nat_t at = 0;
+    const Designar::nat_t last = entries.size() - 1;
+    while (at < last && entries[at].upper <= roll)
       ++at;
     return entries[at].item;
   }

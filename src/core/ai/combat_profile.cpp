@@ -95,6 +95,27 @@ void CombatProfile::reset()
   *this = CombatProfile{};
 }
 
+void CombatProfile::push_recent(CombatEvent event)
+{
+  if (recent_events.is_full())
+  {
+    const CombatEvent oldest = recent_events.get();
+    const int old_idx = static_cast<int>(oldest);
+    if (old_idx >= 0 && old_idx < EVENT_KIND_COUNT && recent_hist[old_idx] > 0)
+      --recent_hist[old_idx];
+  }
+  recent_events.put(event);
+  const int idx = static_cast<int>(event);
+  if (idx >= 0 && idx < EVENT_KIND_COUNT)
+    ++recent_hist[idx];
+}
+
+int CombatProfile::recent_count(CombatEvent event) const
+{
+  const int idx = static_cast<int>(event);
+  return (idx >= 0 && idx < EVENT_KIND_COUNT) ? recent_hist[idx] : 0;
+}
+
 void CombatProfile::record_hit_landed(int damage)
 {
   ++hits_landed;
@@ -207,11 +228,40 @@ CombatAnalysis CombatProfile::analyze() const
     0.15f,
     1.f);
 
-  const float l_share = light_share();
-  const float h_share = heavy_share();
-  const float r_share = ranged_share();
-  const float rush = rush_share();
-  const float dodge_ratio = dodge_to_attack_ratio();
+  float l_share = light_share();
+  float h_share = heavy_share();
+  float r_share = ranged_share();
+  float rush = rush_share();
+  float dodge_ratio = dodge_to_attack_ratio();
+
+  // J-021: when live recent actions are available in the FixedQueue sliding window, blend 55%
+  // recent habits with 45% lifetime profile so El Silbón adapts mid-fight to tactical shifts.
+  const int recent_n = recent_window_size();
+  if (recent_n >= MIN_ACTIONS_FOR_ADAPTATION)
+  {
+    const int r_light = recent_count(CombatEvent::Light);
+    const int r_heavy = recent_count(CombatEvent::Heavy);
+    const int r_rush = recent_count(CombatEvent::Rush);
+    const int r_throw = recent_count(CombatEvent::Throw);
+    const int r_dodge = recent_count(CombatEvent::Dodge);
+    const int r_attacks = r_light + r_heavy + r_rush + r_throw;
+    if (r_attacks > 0)
+    {
+      constexpr float RECENT_WEIGHT = 0.55f;
+      constexpr float LIFE_WEIGHT = 1.f - RECENT_WEIGHT;
+      const float fa = static_cast<float>(r_attacks);
+      l_share = l_share * LIFE_WEIGHT + (static_cast<float>(r_light) / fa) * RECENT_WEIGHT;
+      h_share = h_share * LIFE_WEIGHT + (static_cast<float>(r_heavy) / fa) * RECENT_WEIGHT;
+      r_share = r_share * LIFE_WEIGHT + (static_cast<float>(r_throw) / fa) * RECENT_WEIGHT;
+      rush = rush * LIFE_WEIGHT + (static_cast<float>(r_rush) / fa) * RECENT_WEIGHT;
+      dodge_ratio = dodge_ratio * LIFE_WEIGHT + (static_cast<float>(r_dodge) / fa) * RECENT_WEIGHT;
+    }
+    else if (r_dodge >= MIN_ACTIONS_FOR_ADAPTATION)
+    {
+      dodge_ratio = std::fmax(dodge_ratio, static_cast<float>(r_dodge));
+    }
+  }
+
   const float avg_dist = avg_combat_distance();
   const bool has_dist = combat_distance_samples >= 5;
   const float coffee_pressure = coffee_heals >= 3

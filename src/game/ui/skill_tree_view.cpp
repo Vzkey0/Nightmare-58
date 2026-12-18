@@ -232,8 +232,9 @@ int SkillTreeView::toward(const Vector2 & direction) const
 int SkillTreeView::entry_at(const Vector2 & global) const
 {
   const Vector2 local = get_global_transform().affine_inverse().xform(global);
+  const float hit_radius_sq = (medal * 0.55f) * (medal * 0.55f);
   for (int i = 0; i < static_cast<int>(entries.size()); ++i)
-    if (local.distance_to(center(i)) < medal * 0.55f)
+    if (local.distance_squared_to(center(i)) < hit_radius_sq)
       return i;
   return -1;
 }
@@ -422,13 +423,15 @@ void SkillTreeView::draw_tip()
   const float width = MAX(sign->get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, TIP_NAME_SIZE).x, body->get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, TIP_LINE_SIZE).x) + TIP_PAD * 2.f;
   const float height = TIP_PAD * 2.f + TIP_NAME_SIZE + (line.is_empty() ? 0.f : TIP_LINE_SIZE + 6.f);
 
-  // Right of the medal, or left of it when that would run off the board; it rises in with the focus.
+  // Right of the medal, or left of it when that would run off the board; clamp cleanly inside board bounds.
   const Vector2 at = center(cursor);
   const float reach = medal * CURSOR_SCALE * 0.5f + TIP_GAP;
   float x = at.x + reach;
-  if (x + width > get_size().x)
+  if (x + width > get_size().x - 8.f)
     x = at.x - reach - width;
-  const Rect2 area(Vector2(x, at.y - height * 0.5f + TIP_RISE * (1.f - focus)), Vector2(width, height));
+  x = CLAMP(x, 8.f, MAX(8.f, get_size().x - width - 8.f));
+  const float y = CLAMP(at.y - height * 0.5f + TIP_RISE * (1.f - focus), 8.f, MAX(8.f, get_size().y - height - 8.f));
+  const Rect2 area(Vector2(x, y), Vector2(width, height));
   const float alpha = CLAMP(focus, 0.f, 1.f);
   Facet::panel(*this, Facet::outline(area, cursor + 11, 7.f, 0.f), Color(UiPalette::PLASTER, alpha), Vector2(5.f, 6.f) * alpha);
   draw_rect(Rect2(area.position, Vector2(4.f, area.size.y)).grow_individual(0.f, -6.f, 0.f, -6.f), Color(UiPalette::TERRACOTTA, alpha));

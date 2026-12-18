@@ -77,6 +77,7 @@ private:
   void build_closure_ui();
   void place_closure_stage();
   void select_closure_row(int next);
+  void update_closure_hints();
   void accept_closure();
   void go_to_title();
   void update_camera_targets(float delta);

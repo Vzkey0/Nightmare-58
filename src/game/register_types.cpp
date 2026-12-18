@@ -4,7 +4,9 @@
 #include <godot_cpp/godot.hpp>
 
 #include <game/enemies/combat_target.hpp>
+#ifndef NDEBUG
 #include <game/debug/designar_check.hpp>
+#endif
 #include <game/player/player_controller.hpp>
 #include <game/enemies/bone_projectile.hpp>
 #include <game/enemies/dog_enemy.hpp>
@@ -43,7 +45,9 @@ static void initialize(ModuleInitializationLevel level)
 {
   if (level == MODULE_INITIALIZATION_LEVEL_SCENE)
   {
+#ifndef NDEBUG
     GDREGISTER_CLASS(DesignarCheck);
+#endif
     GDREGISTER_RUNTIME_CLASS(PlayerController);
     GDREGISTER_RUNTIME_CLASS(StatBar);
     GDREGISTER_RUNTIME_CLASS(CombatTarget);

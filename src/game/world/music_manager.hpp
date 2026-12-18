@@ -1,10 +1,13 @@
 #pragma once
 
+#include <string>
+
+#include <map.hpp>
+
 #include <godot_cpp/classes/audio_stream.hpp>
 #include <godot_cpp/classes/audio_stream_player.hpp>
 #include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/classes/tween.hpp>
-#include <godot_cpp/templates/hash_map.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 // Global autoload (res://scenes/world/music_manager.tscn) managing smooth crossfading BGM,
@@ -63,5 +66,6 @@ private:
 
   godot::Ref<godot::Tween> music_tween;
   godot::Ref<godot::Tween> ambience_tween;
-  godot::HashMap<godot::String, godot::Ref<godot::AudioStream>> stream_cache;
+  // J-023: audio streams cached by path in DeSiGNAR HashMap (O(1) average, zero Godot HashMap).
+  Designar::HashMap<std::string, godot::Ref<godot::AudioStream>> stream_cache;
 };

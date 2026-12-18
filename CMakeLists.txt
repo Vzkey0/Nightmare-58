@@ -18,9 +18,18 @@ add_subdirectory(extern/DeSiGNAR)
 # DeSiGNAR throws exceptions; godot-cpp disables them by default.
 set(GODOTCPP_DISABLE_EXCEPTIONS OFF CACHE BOOL "" FORCE)
 set(GODOTCPP_API_VERSION "4.7" CACHE STRING "" FORCE)
+if(NOT DEFINED GODOTCPP_TARGET)
+  if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+    set(GODOTCPP_TARGET "template_release" CACHE STRING "" FORCE)
+  else()
+    set(GODOTCPP_TARGET "template_debug" CACHE STRING "" FORCE)
+  endif()
+endif()
 add_subdirectory(extern/godot-cpp)
 
 add_library(nightmare58_core STATIC
+  src/core/progression/bestiary.cpp
+  src/core/progression/boss_records.cpp
   src/core/progression/inflation.cpp
   src/core/progression/inventory.cpp
   src/core/progression/item_catalog.cpp
@@ -31,7 +40,8 @@ add_library(nightmare58_core STATIC
   src/core/ai/combat_profile.cpp
   src/core/ai/enemy_actions.cpp
   src/core/ai/silbon_ai.cpp
-  src/core/player/player_actions.cpp)
+  src/core/player/player_actions.cpp
+  src/core/world/world_tree.cpp)
 target_include_directories(nightmare58_core PUBLIC src)
 target_link_libraries(nightmare58_core PUBLIC Designar::Designar)
 
@@ -55,13 +65,24 @@ target_link_libraries(progression_benchmark PRIVATE nightmare58_core)
 add_executable(silbon_ai_benchmark benchmarks/silbon_ai_benchmark.cpp)
 target_link_libraries(silbon_ai_benchmark PRIVATE nightmare58_core)
 
-add_executable(Nightmare58 src/main.cpp)
-target_link_libraries(Nightmare58 PRIVATE Designar::Designar)
+add_executable(bestiary_benchmark benchmarks/bestiary_benchmark.cpp)
+target_link_libraries(bestiary_benchmark PRIVATE nightmare58_core)
+
+add_executable(boss_records_benchmark benchmarks/boss_records_benchmark.cpp)
+target_link_libraries(boss_records_benchmark PRIVATE nightmare58_core)
+
+add_executable(lock_on_benchmark benchmarks/lock_on_benchmark.cpp)
+target_link_libraries(lock_on_benchmark PRIVATE nightmare58_core)
+
+add_executable(nightmare58_cli src/main.cpp)
+target_link_libraries(nightmare58_cli PRIVATE nightmare58_core)
 
 add_library(nightmare58_ext SHARED
   src/game/enemies/combat_target.cpp
   src/game/debug/designar_check.cpp
+  src/game/player/player_combat.cpp
   src/game/player/player_controller.cpp
+  src/game/player/player_interaction.cpp
   src/game/register_types.cpp
   src/game/enemies/bone_projectile.cpp
   src/game/enemies/dog_enemy.cpp
@@ -85,6 +106,7 @@ add_library(nightmare58_ext SHARED
   src/game/enemies/training_dummy.cpp
   src/game/weapons/weapon_trail.cpp
   src/game/world/boss_arena_trigger.cpp
+  src/game/world/boss_records_file.cpp
   src/game/world/chapel.cpp
   src/game/npcs/dialogue_npc.cpp
   src/game/npcs/merchant.cpp

@@ -11,3 +11,4 @@ build/
 *.dylib
 *.blend[0-9]*
 game/combat_profile.json
+trash_backup/

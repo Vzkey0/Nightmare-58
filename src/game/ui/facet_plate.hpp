@@ -39,9 +39,9 @@ protected:
   void _notification(int what);
 
 public:
-  enum Style { STYLE_SHEET, STYLE_STRIP, STYLE_SELECTED, STYLE_TAG, STYLE_HEADER, STYLE_NONE };
+  enum Style { STYLE_SHEET, STYLE_STRIP, STYLE_SELECTED, STYLE_TAG, STYLE_HEADER, STYLE_NONE, STYLE_LOCKED, STYLE_LOCKED_SELECTED };
 
-  static void add_row(godot::VBoxContainer * list, const godot::String & text, bool selected, const godot::String & value = godot::String());
+  static void add_row(godot::VBoxContainer * list, const godot::String & text, bool selected, const godot::String & value = godot::String(), bool locked = false);
 
   // Clearing or picking a row in place keeps it alive, so its tween can play.
   static void select_row(godot::VBoxContainer * list, int index, bool selected);
@@ -62,6 +62,7 @@ private:
   int style = STYLE_STRIP;
   int seed = 0;
   bool selected = false;
+  bool locked = false;
   godot::Label * label = nullptr;
   godot::Label * value_label = nullptr;
   godot::TextureRect * candle = nullptr;

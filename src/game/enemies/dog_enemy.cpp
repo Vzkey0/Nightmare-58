@@ -9,9 +9,9 @@ const LootTable & dog_loot()
     LootTable loot;
     loot.add(NO_ITEM, 76);
     loot.add(ItemCatalog::COFFEE, 3);
-    loot.add(ItemCatalog::CANDLE, 7);
-    loot.add(catalog.find("gaita_vinyl"), 5);
-    loot.add(catalog.find("family_photo"), 4);
+    loot.add(ItemCatalog::CANDLE, 8);
+    loot.add(catalog.find("gaita_vinyl"), 4);
+    loot.add(catalog.find("baseball_card"), 4);
     loot.add(catalog.find("domino_tile"), 5);
     return loot;
   }();

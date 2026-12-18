@@ -1,5 +1,7 @@
 #pragma once
 
+#include <deque.hpp>
+
 #include <godot_cpp/classes/immediate_mesh.hpp>
 #include <godot_cpp/classes/mesh_instance3d.hpp>
 
@@ -20,7 +22,7 @@ public:
   void set_tint(const godot::Color & color) { tint = color; }
 
 private:
-  static constexpr int SAMPLES = 20;
+  static constexpr Designar::nat_t SAMPLES = 20;
   static constexpr float LIFETIME = 0.22f;
   static constexpr float MAX_GAP = 0.05f; // Older than this next to a neighbour: another swing.
 
@@ -31,8 +33,8 @@ private:
     float age = LIFETIME;
   };
 
-  Sample samples[SAMPLES];
-  int newest = 0;
+  // J-023: sliding window of newest-at-front, oldest-at-back samples with O(1) push/pop and zero heap allocations.
+  Designar::FixedDeque<Sample, SAMPLES> samples;
   godot::Color tint{1.f, 0.92f, 0.72f, 1.f};
   godot::Ref<godot::ImmediateMesh> ribbon;
 };

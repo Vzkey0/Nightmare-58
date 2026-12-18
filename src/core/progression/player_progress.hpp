@@ -56,6 +56,7 @@ public:
   const PlayerStats & stats() const { return levels; }
   const SkillTree & machete_tree() const { return machete; }
   QuickSlots & quick_slots() { return quick; }
+  const QuickSlots & quick_slots() const { return quick; }
 
   void earn(int amount) { wallet += amount; }
 

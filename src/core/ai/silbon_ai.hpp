@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array.hpp>
 #include <heap.hpp>
 
 #include <core/ai/combat_profile.hpp>
@@ -79,7 +80,13 @@ public:
   void update(float delta);
 
   // Pure priority query using DeSiGNAR FixedHeap; does not consume cooldowns until commit_attack.
+  // Call prepare_candidates() + pop_next_attack() to extract secondary fallbacks in O(lg k)
+  // when the top choice is rejected by line-of-sight or facing constraints.
+  int prepare_candidates(float distance);
+  bool has_candidate() const { return !priority_heap.is_empty(); }
+  EnemyAction pop_next_attack();
   EnemyAction select_attack(float distance);
+  void ranked_candidates(float distance, Designar::DynArray<SilbonCandidate> & out) const;
   void commit_attack(EnemyAction action);
 
   // Applies adaptive priority bonuses computed from the player's CombatProfile.

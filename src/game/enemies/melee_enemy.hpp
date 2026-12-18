@@ -156,6 +156,7 @@ private:
   bool wandering = false;
   bool enraged = false;
   float hud_clock = 0.f;
+  float death_timer = 0.f;
   int struck_window = -1; // The blow of the current attack that already hit.
   int player_respawns = 0;
 

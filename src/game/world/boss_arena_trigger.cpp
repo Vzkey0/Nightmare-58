@@ -271,8 +271,23 @@ void BossArenaTrigger::begin_intro_cinematic(SilbonEnemy * boss)
   cine_camera->set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_OFF);
   add_child(cine_camera);
 
+  Vector3 to_boss = (intro_boss_pos - intro_player_pos).slide(UP);
+  if (to_boss.length_squared() < 0.05f)
+    to_boss = Vector3(0.f, 0.f, -1.f);
+  else
+    to_boss = to_boss.normalized();
+  const Vector3 right = to_boss.cross(UP).normalized();
+
+  const Vector3 clean_eye = clamp_in_front_of_barrier(
+    intro_player_pos - to_boss * 1.18f + right * 0.66f + UP * 1.68f,
+    to_boss);
+  const Vector3 clean_target = intro_player_pos.lerp(intro_boss_pos, 0.55f) + UP * 1.75f;
+
   Camera3D * pcam = player->player_camera();
-  if (pcam != nullptr)
+  const bool pcam_clear_of_barrier =
+    pcam != nullptr &&
+    (barrier == nullptr || pcam->get_global_position().dot(to_boss) >= barrier->get_global_position().dot(to_boss) + 0.78f);
+  if (pcam_clear_of_barrier)
   {
     const Transform3D start_xform = pcam->get_global_transform();
     cam_eye = start_xform.origin;
@@ -283,10 +298,12 @@ void BossArenaTrigger::begin_intro_cinematic(SilbonEnemy * boss)
   }
   else
   {
-    cam_eye = intro_player_pos + Vector3(1.5f, 1.8f, 3.0f);
-    cam_target = intro_boss_pos + Vector3(0.f, 2.0f, 0.f);
-    cam_fov = 60.f;
+    cam_eye = clean_eye;
+    cam_target = clean_target;
+    cam_fov = 62.f;
     cine_camera->set_fov(cam_fov);
+    if (cam_eye.distance_squared_to(cam_target) > 0.04f)
+      cine_camera->look_at_from_position(cam_eye, cam_target, UP);
   }
   cine_camera->make_current();
 
@@ -309,7 +326,6 @@ void BossArenaTrigger::begin_intro_cinematic(SilbonEnemy * boss)
   add_child(whistle_player);
 
   build_intro_overlay();
-  set_caption(utf8("El viento se detiene. Ni un grillo. Solo el llano."));
 }
 
 void BossArenaTrigger::build_intro_overlay()
@@ -353,46 +369,6 @@ void BossArenaTrigger::build_intro_overlay()
 
   Ref<Font> cinzel = ResourceLoader::get_singleton()->load("res://fonts/Cinzel.ttf");
   Ref<Font> oswald = ResourceLoader::get_singleton()->load("res://fonts/Oswald.ttf");
-  Ref<Font> inter = ResourceLoader::get_singleton()->load("res://fonts/Inter.ttf");
-
-  // Atmospheric whisper/caption centered strictly inside the lower letterbox bar.
-  CenterContainer * caption_wrap = memnew(CenterContainer);
-  set_anchored_box(caption_wrap, 0.10f, 1.f - BAR_RATIO, 0.90f, 1.f, 0.f, 8.f, 0.f, -8.f);
-  caption_wrap->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  cine_layer->add_child(caption_wrap);
-
-  Ref<StyleBoxFlat> pill_style;
-  pill_style.instantiate();
-  pill_style->set_bg_color(Color(0.05f, 0.03f, 0.04f, 0.68f));
-  pill_style->set_border_color(Color(0.95f, 0.72f, 0.30f, 0.34f));
-  pill_style->set_border_width(SIDE_TOP, 1);
-  pill_style->set_border_width(SIDE_BOTTOM, 1);
-  pill_style->set_corner_radius_all(4);
-  pill_style->set_content_margin(SIDE_LEFT, 24.f);
-  pill_style->set_content_margin(SIDE_RIGHT, 24.f);
-  pill_style->set_content_margin(SIDE_TOP, 7.f);
-  pill_style->set_content_margin(SIDE_BOTTOM, 7.f);
-
-  caption_pill = memnew(PanelContainer);
-  caption_pill->add_theme_stylebox_override("panel", pill_style);
-  caption_pill->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  caption_pill->set_modulate(Color(1.f, 1.f, 1.f, 0.f));
-  caption_wrap->add_child(caption_pill);
-
-  caption_label = memnew(Label);
-  caption_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-  caption_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-  caption_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-  if (inter.is_valid())
-    caption_label->add_theme_font_override("font", inter);
-  caption_label->add_theme_font_size_override("font_size", 21);
-  caption_label->add_theme_color_override("font_color", Color(0.96f, 0.92f, 0.84f, 0.96f));
-  caption_label->add_theme_color_override("font_outline_color", UiPalette::INK);
-  caption_label->add_theme_color_override("font_shadow_color", Color(0.02f, 0.01f, 0.01f, 0.9f));
-  caption_label->add_theme_constant_override("outline_size", 4);
-  caption_label->add_theme_constant_override("shadow_offset_x", 2);
-  caption_label->add_theme_constant_override("shadow_offset_y", 2);
-  caption_pill->add_child(caption_label);
 
   // Monumental boss title card revealed during Shot 3, centered above the lower bar.
   title_card = memnew(Control);
@@ -627,7 +603,6 @@ void BossArenaTrigger::update_intro_cinematic(float delta)
     // Lore: loud whistle = far away (deceptive echo across the empty clearing).
     play_whistle_sample(-1.5f, 1.04f);
     MusicManager::play_sfx(this, CINEMATIC_RISER_SFX, -7.5f, 0.98f, 1.02f);
-    set_caption(utf8("[Un silbido retumba... demasiado cerca.]"));
   }
   else if (intro_stage == IntroStage::DecoyWhistle && intro_clock >= SHOT_DECOY_END)
   {
@@ -642,7 +617,6 @@ void BossArenaTrigger::update_intro_cinematic(float delta)
     boss->set_cinematic_eye_flare(true, 9.5f);
     // Lore: whisper-quiet whistle = he is right on top of you.
     play_whistle_sample(-17.5f, 0.91f);
-    set_caption(utf8("[...y luego, apenas un susurro helado.]"));
 
     // Cold mist creeping around his boots as the camera cranes upward.
     VfxHelper::spawn_sprite_burst(this, intro_boss_pos + Vector3(0.f, 0.35f, 0.f), VfxHelper::SpriteKind::SmokeWisp, Color(0.76f, 0.88f, 1.f, 0.62f), Color(0.22f, 0.30f, 0.50f, 0.f), 24, 2.2f, 0.78f, 1.45f, 0.22f, true, true, 1.1f);
@@ -669,7 +643,6 @@ void BossArenaTrigger::update_intro_cinematic(float delta)
 
     boss->play_cinematic_clip("enrage", 0.08f);
     boss->set_cinematic_eye_flare(true, 11.5f);
-    set_caption(String());
     show_title_card(false);
   }
   else if (intro_stage == IntroStage::Roar && intro_clock >= SHOT_ROAR_END)
@@ -730,12 +703,6 @@ void BossArenaTrigger::update_intro_cinematic(float delta)
     MusicManager::play_sfx(this, SACK_RATTLE_SFX, -8.5f, 0.94f, 1.04f);
     VfxHelper::spawn_sonic_rings(this, intro_boss_pos, Color(0.76f, 0.88f, 1.f, 0.68f), 5.2f, 2, 0.72f);
     show_title_card(true);
-    if (player != nullptr)
-    {
-      const CombatAnalysis analysis = player->combat_profile_data().analyze();
-      if (analysis.confidence >= 0.35f && analysis.intro_whisper[0] != '\0')
-        set_caption(utf8(analysis.intro_whisper));
-    }
   }
 
   // Beat 4a: Heavy kneel tremor as El Silbón hunches down with the bone sack.
@@ -783,9 +750,10 @@ void BossArenaTrigger::update_intro_cinematic(float delta)
     case IntroStage::Silence:
     {
       const float t = CLAMP(stage_clock / SHOT_SILENCE_END, 0.f, 1.f);
-      desired_eye = intro_player_pos - to_boss * (2.5f + t * 0.5f) + right * (1.35f - t * 0.35f) + UP * 1.65f;
+      desired_eye = intro_player_pos - to_boss * (1.18f - t * 0.22f) + right * (0.66f - t * 0.14f) + UP * 1.68f;
+      desired_eye = clamp_in_front_of_barrier(desired_eye, to_boss);
       desired_target = intro_player_pos.lerp(intro_boss_pos, 0.55f) + UP * 1.75f;
-      desired_fov = Math::lerp(62.f, 52.f, t);
+      desired_fov = Math::lerp(62.f, 54.f, t);
       rate = 2.8f;
       break;
     }
@@ -843,9 +811,13 @@ void BossArenaTrigger::update_intro_cinematic(float delta)
       if (pcam != nullptr)
       {
         const Transform3D xf = pcam->get_global_transform();
-        end_eye = xf.origin;
+        end_eye = clamp_in_front_of_barrier(xf.origin, to_boss, 0.55f);
         end_target = xf.origin - xf.basis.get_column(2) * 8.f;
         end_fov = pcam->get_fov();
+      }
+      else
+      {
+        end_eye = clamp_in_front_of_barrier(end_eye, to_boss, 0.55f);
       }
       cam_eye = handoff_start_eye.lerp(end_eye, smooth);
       cam_target = handoff_start_target.lerp(end_target, smooth);
@@ -953,6 +925,18 @@ void BossArenaTrigger::set_barrier_closed(bool closed)
     barrier->set_visible(closed);
   if (barrier_shape != nullptr)
     barrier_shape->set_deferred("disabled", !closed);
+}
+
+Vector3 BossArenaTrigger::clamp_in_front_of_barrier(const Vector3 & eye, const Vector3 & to_boss, float clearance) const
+{
+  if (barrier == nullptr)
+    return eye;
+  const float barrier_proj = barrier->get_global_position().dot(to_boss);
+  const float min_proj = barrier_proj + clearance;
+  const float current_proj = eye.dot(to_boss);
+  if (current_proj < min_proj)
+    return eye + to_boss * (min_proj - current_proj);
+  return eye;
 }
 
 void BossArenaTrigger::set_silence(bool active)

@@ -6,17 +6,26 @@
 #include "skill_tree_view.hpp"
 #include "ui_sounds.hpp"
 #include "ui_palette.hpp"
+#include <core/progression/bestiary.hpp>
+#include <game/common/safe_guard.hpp>
 #include <game/player/player_controller.hpp>
+#include <game/world/boss_records_file.hpp>
 
+#include <godot_cpp/classes/color_rect.hpp>
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/method_tweener.hpp>
 #include <godot_cpp/classes/property_tweener.hpp>
+#include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/texture_rect.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/classes/input.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/math.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 using namespace godot;
@@ -45,9 +54,17 @@ constexpr float DIM_SATURATION = 0.28f;
 constexpr float DIM_BRIGHTNESS = 0.55f;
 constexpr float DIM_TIME = 0.25f;
 const char * const TITLE_SCENE = "res://scenes/ui/title.tscn";
-constexpr int PAUSE_ROWS = 4;
-enum PauseRow { ROW_RESUME, ROW_CONTROLS, ROW_OPTIONS, ROW_TO_TITLE };
+constexpr int PAUSE_ROWS = 6;
+enum PauseRow { ROW_RESUME, ROW_BESTIARY, ROW_RECORDS, ROW_CONTROLS, ROW_OPTIONS, ROW_TO_TITLE };
+constexpr int BESTIARY_MAX_VISIBLE = 6;
+constexpr int RECORDS_MAX_VISIBLE = 6;
+constexpr int RECORD_SORTS = 3;
+const char * const RECORD_SORT_NAMES[RECORD_SORTS] = {"puntaje", "tiempo", "menor daño"};
+const char * const BESTIARY_SORT_NAMES[BESTIARY_SORTS] = {"dificultad", "zona", "descubiertos", "A-Z"};
 constexpr int CONFIRM_ROWS = 2;
+constexpr uint64_t PHOTO_CLOSE_GUARD_MSEC = 320;
+constexpr float PHOTO_CARD_W = 740.f;
+constexpr float PHOTO_CARD_H = 740.f;
 
 constexpr int CHAPEL_ROWS = 4;
 enum ChapelRow { ROW_REST, ROW_LEVEL_UP, ROW_INVENTORY, ROW_LEAVE };
@@ -115,6 +132,26 @@ String tip_status(SkillTreeView::State state, const String & action, int price, 
     return text("Aprendido");
   return state == SkillTreeView::AVAILABLE ? vformat(text("%s: %d lochas"), action, price) : locked;
 }
+
+String format_duration(float seconds)
+{
+  const int total = MAX(0, static_cast<int>(Math::round(seconds)));
+  if (total < 60)
+    return vformat("%.1f s", seconds);
+  return vformat("%dm %02ds", total / 60, total % 60);
+}
+
+const char * category_label(BestiaryCategory category)
+{
+  switch (category)
+  {
+    case BestiaryCategory::Boss: return "Jefe";
+    case BestiaryCategory::Miniboss: return "Minijefe";
+    case BestiaryCategory::Enemy: return "Enemigo";
+    case BestiaryCategory::Lore:
+    default: return "Relato";
+  }
+}
 }
 
 void GameMenu::_bind_methods()
@@ -176,10 +213,16 @@ void GameMenu::on_viewport_resized()
     if (board->is_visible())
       board->set_position(board_rest);
   }
+  if (photo_open)
+    layout_photo_viewer();
 }
 
 void GameMenu::open(MenuScreen screen)
 {
+  if (photo_open)
+    close_photo_viewer();
+  sheet->set_visible(true);
+  shade->set_visible(true);
   menu.close();
   menu.open(screen);
   set_visible(true);
@@ -218,7 +261,7 @@ void GameMenu::close()
 
 bool GameMenu::holds_input() const
 {
-  return menu.is_open() || Engine::get_singleton()->get_physics_frames() <= closed_tick + 1;
+  return menu.is_open() || photo_open || Engine::get_singleton()->get_physics_frames() <= closed_tick + 1;
 }
 
 void GameMenu::place_sheet()
@@ -335,35 +378,77 @@ void GameMenu::go_back()
 
 void GameMenu::_unhandled_input(const Ref<InputEvent> & event)
 {
-  if (!menu.is_open())
-    return;
+  N58::safe_call("GameMenu::_unhandled_input", [&]() {
+    if (photo_open)
+    {
+      const bool past_guard = Time::get_singleton()->get_ticks_msec() >= photo_opened_msec + PHOTO_CLOSE_GUARD_MSEC;
+      const InputEventMouseButton * mouse_btn = Object::cast_to<InputEventMouseButton>(*event);
+      if (mouse_btn != nullptr && mouse_btn->is_pressed() && past_guard &&
+          (mouse_btn->get_button_index() == MOUSE_BUTTON_LEFT || mouse_btn->get_button_index() == MOUSE_BUTTON_RIGHT))
+      {
+        if (photo_close_hint != nullptr)
+          photo_close_hint->press();
+        close_photo_viewer();
+        get_viewport()->set_input_as_handled();
+        return;
+      }
+      if (event->is_pressed() && !event->is_echo() && past_guard &&
+          (event->is_action_pressed("ui_cancel") || event->is_action_pressed("pause") ||
+           event->is_action_pressed("ui_accept") || event->is_action_pressed("interact") ||
+           event->is_action_pressed("inventory")))
+      {
+        if (photo_close_hint != nullptr)
+          photo_close_hint->press();
+        close_photo_viewer();
+        get_viewport()->set_input_as_handled();
+        return;
+      }
+      // Consume all input while examining the photograph so gameplay does not move underneath.
+      get_viewport()->set_input_as_handled();
+      return;
+    }
 
-  if (handle_mouse(event))
-  {
+    if (!menu.is_open())
+      return;
+
+    if (handle_mouse(event))
+    {
+      get_viewport()->set_input_as_handled();
+      return;
+    }
+
+    if (menu.screen() == MenuScreen::Bestiary && handle_bestiary_input(event))
+    {
+      get_viewport()->set_input_as_handled();
+      return;
+    }
+    if (menu.screen() == MenuScreen::Records && handle_records_input(event))
+    {
+      get_viewport()->set_input_as_handled();
+      return;
+    }
+
+    if (event->is_action_pressed("ui_cancel") || event->is_action_pressed("pause"))
+      go_back();
+    else if (event->is_action_pressed("inventory"))
+      close();
+    else if (menu.screen() == MenuScreen::Inventory && handle_inventory_input(event))
+      refresh();
+    else if (menu.screen() == MenuScreen::Options && handle_options_input(event))
+      ;
+    else if (tree_screen() && handle_tree_input(event))
+      ;
+    else if (event->is_action_pressed("ui_accept") || event->is_action_pressed("interact"))
+      accept();
+    else if (event->is_action_pressed("ui_up") || event->is_action_pressed("move_forward"))
+      move_row(-1);
+    else if (event->is_action_pressed("ui_down") || event->is_action_pressed("move_back"))
+      move_row(1);
+    else
+      return; // Whatever else was pressed, the player's camera may still want it.
+
     get_viewport()->set_input_as_handled();
-    return;
-  }
-
-  if (event->is_action_pressed("ui_cancel") || event->is_action_pressed("pause"))
-    go_back();
-  else if (event->is_action_pressed("inventory"))
-    close();
-  else if (menu.screen() == MenuScreen::Inventory && handle_inventory_input(event))
-    refresh();
-  else if (menu.screen() == MenuScreen::Options && handle_options_input(event))
-    ;
-  else if (tree_screen() && handle_tree_input(event))
-    ;
-  else if (event->is_action_pressed("ui_accept") || event->is_action_pressed("interact"))
-    accept();
-  else if (event->is_action_pressed("ui_up") || event->is_action_pressed("move_forward"))
-    move_row(-1);
-  else if (event->is_action_pressed("ui_down") || event->is_action_pressed("move_back"))
-    move_row(1);
-  else
-    return; // Whatever else was pressed, the player's camera may still want it.
-
-  get_viewport()->set_input_as_handled();
+  });
 }
 
 bool GameMenu::handle_inventory_input(const Ref<InputEvent> & event)
@@ -413,9 +498,10 @@ void GameMenu::move_row(int step)
   if (row_count() == 0)
     return;
   const int from = menu.cursor();
-  if (menu.screen() == MenuScreen::Inventory || tree_screen())
+  if (menu.screen() == MenuScreen::Inventory || tree_screen() ||
+      menu.screen() == MenuScreen::Bestiary || menu.screen() == MenuScreen::Records)
   {
-    // The grid and the boards redraw whole, so the hovered slot or medal shows what it is at once.
+    // Redraw so the selected slot, medal, bestiary entry or record updates its detail panel and scroll window at once.
     menu.move_cursor(step, row_count());
     refresh();
   }
@@ -424,6 +510,8 @@ void GameMenu::move_row(int step)
     FacetPlate::select_row(rows, menu.cursor(), false);
     menu.move_cursor(step, row_count());
     FacetPlate::select_row(rows, menu.cursor(), true);
+    if (menu.screen() == MenuScreen::Shop || menu.screen() == MenuScreen::ShopBuy || menu.screen() == MenuScreen::ShopSell)
+      update_shop_detail();
   }
   if (menu.cursor() != from)
     UiSounds::play(this, "Move");
@@ -466,6 +554,18 @@ bool GameMenu::handle_mouse(const Ref<InputEvent> & event)
   const InputEventMouseButton * button = Object::cast_to<InputEventMouseButton>(*event);
   if (button == nullptr || !button->is_pressed())
     return true;
+  if (button->get_button_index() == MOUSE_BUTTON_WHEEL_UP &&
+      (menu.screen() == MenuScreen::Bestiary || menu.screen() == MenuScreen::Records))
+  {
+    move_row(-1);
+    return true;
+  }
+  if (button->get_button_index() == MOUSE_BUTTON_WHEEL_DOWN &&
+      (menu.screen() == MenuScreen::Bestiary || menu.screen() == MenuScreen::Records))
+  {
+    move_row(1);
+    return true;
+  }
   if (button->get_button_index() == MOUSE_BUTTON_RIGHT)
     go_back();
   else if (button->get_button_index() == MOUSE_BUTTON_LEFT)
@@ -484,6 +584,18 @@ void GameMenu::click(const Vector2 & at, int entry)
     {
       hints->press();
       next_sort();
+    }
+    else if (menu.screen() == MenuScreen::Bestiary)
+    {
+      hints->press();
+      next_bestiary_sort(1);
+      return;
+    }
+    else if (menu.screen() == MenuScreen::Records)
+    {
+      hints->press();
+      next_record_sort(1);
+      return;
     }
     else if (menu.screen() != MenuScreen::Options && menu.screen() != MenuScreen::Controls)
     {
@@ -549,9 +661,11 @@ int GameMenu::entry_at(const Vector2 & at) const
     return medal < 0 ? NO_ENTRY : medal;
   }
 
+  const int scroll_offset = menu.screen() == MenuScreen::Bestiary ? bestiary_scroll
+                          : (menu.screen() == MenuScreen::Records ? records_scroll : 0);
   for (int i = 0; i < rows->get_child_count(); ++i)
     if (Object::cast_to<Control>(rows->get_child(i))->get_global_rect().has_point(at))
-      return i;
+      return i + scroll_offset;
   return NO_ENTRY;
 }
 
@@ -587,6 +701,10 @@ int GameMenu::row_count() const
       return STAT_COUNT * PlayerStats::MAX_LEVEL;
     case MenuScreen::Pause:
       return PAUSE_ROWS;
+    case MenuScreen::Bestiary:
+      return Bestiary::catalog().size();
+    case MenuScreen::Records:
+      return cached_records.count();
     case MenuScreen::Options:
       return GameSettings::ROWS;
     case MenuScreen::Controls:
@@ -608,7 +726,7 @@ int GameMenu::row_count() const
 
 void GameMenu::accept()
 {
-  if (menu.screen() == MenuScreen::Controls)
+  if (menu.screen() == MenuScreen::Controls || menu.screen() == MenuScreen::Bestiary || menu.screen() == MenuScreen::Records)
     return;
   hints->press();
   switch (menu.screen())
@@ -671,10 +789,22 @@ void GameMenu::accept()
       accept_skill();
       return;
     case MenuScreen::Inventory:
-      if (row_count() > 0 && ItemCatalog::instance()[tab_stacks()[menu.cursor()].item].kind == ItemKind::Outfit)
-        UiSounds::play(this, player->wear(tab_stacks()[menu.cursor()].item) ? "Accept" : "Deny");
-      else if (row_count() > 0 && PlayerProgress::is_keepsake(tab_stacks()[menu.cursor()].item))
-        UiSounds::play(this, player->carry(tab_stacks()[menu.cursor()].item) ? "Accept" : "Deny");
+      if (row_count() > 0)
+      {
+        const ItemId chosen = tab_stacks()[menu.cursor()].item;
+        const ItemKind kind = ItemCatalog::instance()[chosen].kind;
+        if (chosen == ItemCatalog::PHOTO)
+        {
+          open_photo_viewer();
+          return;
+        }
+        if (kind == ItemKind::Outfit)
+          UiSounds::play(this, player->wear(chosen) ? "Accept" : "Deny");
+        else if (PlayerProgress::is_keepsake(chosen))
+          UiSounds::play(this, player->carry(chosen) ? "Accept" : "Deny");
+        else if (kind == ItemKind::Consumable)
+          UiSounds::play(this, player->select_quick_item(chosen) ? "Accept" : "Deny");
+      }
       break;
     default:
       break;
@@ -707,7 +837,7 @@ Designar::DynArray<ItemStack> GameMenu::sellable() const
   const Designar::DynArray<ItemStack> stacks = player->progress().inventory().sorted(InventorySort::Value);
   Designar::DynArray<ItemStack> shown;
   for (int i = 0; i < static_cast<int>(stacks.size()); ++i)
-    if (catalog[stacks[i].item].kind == ItemKind::Collectible)
+    if (catalog[stacks[i].item].kind == ItemKind::Collectible && stacks[i].item != ItemCatalog::PHOTO)
       shown.append(stacks[i]);
   return shown;
 }
@@ -768,6 +898,12 @@ void GameMenu::refresh()
     case MenuScreen::Pause:
       show_pause();
       break;
+    case MenuScreen::Bestiary:
+      show_bestiary();
+      break;
+    case MenuScreen::Records:
+      show_records();
+      break;
     case MenuScreen::Options:
       show_options();
       break;
@@ -803,11 +939,31 @@ void GameMenu::place_detail()
   {
     item_name->set_position(Vector2(item_name->get_position().x, TREE_NAME_TOP));
     detail->set_position(Vector2(detail->get_position().x, TREE_DETAIL_TOP));
+    detail->set_size(Vector2(detail->get_size().x, MAX(120.f, 960.f - TREE_DETAIL_TOP)));
+    return;
+  }
+  const bool has_heading = !item_name->get_text().is_empty();
+  if (rows->is_visible())
+  {
+    const float below_rows = ROWS_TOP + rows->get_child_count() * ROW_PITCH + DETAIL_GAP;
+    if (has_heading)
+    {
+      item_name->set_position(Vector2(item_name->get_position().x, below_rows));
+      const float detail_y = below_rows + 44.f;
+      detail->set_position(Vector2(detail->get_position().x, detail_y));
+      detail->set_size(Vector2(detail->get_size().x, MAX(100.f, 960.f - detail_y)));
+    }
+    else
+    {
+      item_name->set_position(Vector2(item_name->get_position().x, ITEM_NAME_TOP));
+      detail->set_position(Vector2(detail->get_position().x, below_rows));
+      detail->set_size(Vector2(detail->get_size().x, MAX(100.f, 960.f - below_rows)));
+    }
     return;
   }
   item_name->set_position(Vector2(item_name->get_position().x, ITEM_NAME_TOP));
-  const float below_rows = ROWS_TOP + rows->get_child_count() * ROW_PITCH + DETAIL_GAP;
-  detail->set_position(Vector2(detail->get_position().x, rows->is_visible() ? below_rows : DETAIL_TOP));
+  detail->set_position(Vector2(detail->get_position().x, DETAIL_TOP));
+  detail->set_size(Vector2(detail->get_size().x, MAX(120.f, 960.f - DETAIL_TOP)));
 }
 
 void GameMenu::show_tabs(bool visible)
@@ -829,9 +985,10 @@ void GameMenu::paint_tab(Label * label, FacetPlate * plate, bool active)
 {
   const bool was_active = plate->get_style() == FacetPlate::STYLE_SELECTED;
   plate->set_style(active ? FacetPlate::STYLE_SELECTED : FacetPlate::STYLE_STRIP);
-  // The blue and red bands hang under an active tab, so its name stays on the yellow.
-  plate->set_offset(SIDE_BOTTOM, active ? TAB_BANDS : 0.f);
-  label->add_theme_color_override("font_color", active ? UiPalette::INK : UiPalette::ON_PAINT);
+  plate->set_offset(SIDE_BOTTOM, 0.f);
+  label->add_theme_color_override("font_color", UiPalette::ON_PAINT);
+  label->add_theme_color_override("font_outline_color", UiPalette::INK);
+  label->add_theme_constant_override("outline_size", active ? 5 : 0);
   if (active && !was_active)
   {
     label->set_pivot_offset(label->get_size() * 0.5f);
@@ -850,9 +1007,9 @@ void GameMenu::hover_tab(Label * label, bool on)
     UiSounds::play(this, "Move");
 }
 
-void GameMenu::add_row(const String & value, bool selected, const String & right)
+void GameMenu::add_row(const String & value, bool selected, const String & right, bool locked)
 {
-  FacetPlate::add_row(rows, value, selected, right);
+  FacetPlate::add_row(rows, value, selected, right, locked);
 }
 
 void GameMenu::accept_pause()
@@ -863,7 +1020,18 @@ void GameMenu::accept_pause()
     return;
   }
   UiSounds::play(this, "Accept");
-  if (menu.cursor() == ROW_CONTROLS)
+  if (menu.cursor() == ROW_BESTIARY)
+  {
+    bestiary_scroll = 0;
+    menu.open(MenuScreen::Bestiary);
+  }
+  else if (menu.cursor() == ROW_RECORDS)
+  {
+    records_scroll = 0;
+    BossRecordsFile::read(cached_records);
+    menu.open(MenuScreen::Records);
+  }
+  else if (menu.cursor() == ROW_CONTROLS)
     menu.open(MenuScreen::Controls);
   else if (menu.cursor() == ROW_OPTIONS)
     menu.open(MenuScreen::Options);
@@ -897,11 +1065,196 @@ void GameMenu::show_pause()
   title->set_text("Pausa");
   detail->set_text(String());
   add_row("Continuar", menu.cursor() == ROW_RESUME);
+  add_row("Bestiario", menu.cursor() == ROW_BESTIARY);
+  add_row(text("Récords"), menu.cursor() == ROW_RECORDS);
   add_row("Controles", menu.cursor() == ROW_CONTROLS);
   add_row("Opciones", menu.cursor() == ROW_OPTIONS);
   add_row("Salir al inicio", menu.cursor() == ROW_TO_TITLE);
   hints->set_text("E  aceptar");
   hint_back->set_text("Esc  continuar");
+}
+
+void GameMenu::next_bestiary_sort(int step)
+{
+  bestiary_sort = static_cast<BestiarySort>((static_cast<int>(bestiary_sort) + step + BESTIARY_SORTS) % BESTIARY_SORTS);
+  bestiary_scroll = 0;
+  UiSounds::play(this, "Tab");
+  refresh();
+}
+
+void GameMenu::next_record_sort(int step)
+{
+  record_sort = static_cast<RecordSort>((static_cast<int>(record_sort) + step + RECORD_SORTS) % RECORD_SORTS);
+  records_scroll = 0;
+  UiSounds::play(this, "Tab");
+  refresh();
+}
+
+Designar::DynArray<int> GameMenu::sorted_bestiary() const
+{
+  const Bestiary & bestiary = Bestiary::catalog();
+  Designar::DynArray<bool> unlocked;
+  for (int i = 0; i < bestiary.size(); ++i)
+    unlocked.append(player != nullptr ? player->is_bestiary_unlocked(i) : !bestiary.is_beast(i));
+  return bestiary.sorted(bestiary_sort, unlocked);
+}
+
+bool GameMenu::handle_bestiary_input(const Ref<InputEvent> & event)
+{
+  if (event->is_action_pressed("use_item") || event->is_action_pressed("menu_next"))
+  {
+    hints->press();
+    next_bestiary_sort(1);
+    return true;
+  }
+  if (event->is_action_pressed("menu_prev"))
+  {
+    hints->press();
+    next_bestiary_sort(-1);
+    return true;
+  }
+  return false;
+}
+
+bool GameMenu::handle_records_input(const Ref<InputEvent> & event)
+{
+  if (event->is_action_pressed("use_item") || event->is_action_pressed("menu_next"))
+  {
+    hints->press();
+    next_record_sort(1);
+    return true;
+  }
+  if (event->is_action_pressed("menu_prev"))
+  {
+    hints->press();
+    next_record_sort(-1);
+    return true;
+  }
+  return false;
+}
+
+void GameMenu::show_bestiary()
+{
+  const Bestiary & bestiary = Bestiary::catalog();
+  const Designar::DynArray<int> order = sorted_bestiary();
+  const int total = static_cast<int>(order.size());
+  menu.keep_cursor_within(total);
+
+  if (menu.cursor() < bestiary_scroll)
+    bestiary_scroll = menu.cursor();
+  else if (menu.cursor() >= bestiary_scroll + BESTIARY_MAX_VISIBLE)
+    bestiary_scroll = menu.cursor() - BESTIARY_MAX_VISIBLE + 1;
+  const int max_scroll = MAX(0, total - BESTIARY_MAX_VISIBLE);
+  bestiary_scroll = CLAMP(bestiary_scroll, 0, max_scroll);
+
+  int unlocked_beasts = 0;
+  for (int i = 0; i < bestiary.size(); ++i)
+    if (bestiary.is_beast(i) && player != nullptr && player->is_bestiary_unlocked(i))
+      ++unlocked_beasts;
+
+  title->set_text("Bestiario");
+  subtitle->set_text(vformat(
+    text("Orden: %s  ·  Bestias: %d/%d  ·  %d/%d"),
+    text(BESTIARY_SORT_NAMES[static_cast<int>(bestiary_sort)]),
+    unlocked_beasts,
+    bestiary.beast_count(),
+    menu.cursor() + 1,
+    total));
+
+  const int visible_end = MIN(total, bestiary_scroll + BESTIARY_MAX_VISIBLE);
+  for (int i = bestiary_scroll; i < visible_end; ++i)
+  {
+    const int entry_id = order[static_cast<Designar::nat_t>(i)];
+    const BestiaryEntry & e = bestiary[entry_id];
+    const bool unlocked = player != nullptr ? player->is_bestiary_unlocked(entry_id) : !bestiary.is_beast(entry_id);
+    if (!unlocked)
+    {
+      add_row("???", menu.cursor() == i, "?", true);
+    }
+    else
+    {
+      String tag;
+      if (e.category == BestiaryCategory::Boss)
+        tag = vformat(text("Jefe · %d HP"), e.max_health);
+      else if (e.category == BestiaryCategory::Miniboss)
+        tag = vformat(text("Minijefe · %d HP"), e.max_health);
+      else if (e.max_health > 0)
+        tag = vformat("%d HP", e.max_health);
+      else
+        tag = text("Relato");
+      add_row(text(e.name), menu.cursor() == i, tag, false);
+    }
+  }
+
+  if (total > 0)
+  {
+    const int cur_id = order[static_cast<Designar::nat_t>(menu.cursor())];
+    const BestiaryEntry & cur = bestiary[cur_id];
+    const bool cur_unlocked = player != nullptr ? player->is_bestiary_unlocked(cur_id) : !bestiary.is_beast(cur_id);
+    if (!cur_unlocked)
+    {
+      item_name->set_text(text("Criatura desconocida"));
+      detail->set_text(vformat(
+        text("Tipo: %s\nDerrota a esta criatura en combate para desbloquear su ficha en el bestiario."),
+        text(category_label(cur.category))));
+    }
+    else
+    {
+      String info = vformat(text("Zona: %s\n"), text(cur.zone));
+      if (cur.max_health > 0)
+        info += vformat(text("Vida: %d  ·  Recompensa: %d lochas\n"), cur.max_health, cur.reward_lochas);
+      info += vformat(text("Clave: %s\n%s"), text(cur.weakness), text(cur.lore));
+      detail->set_text(info);
+    }
+  }
+  hints->set_text(vformat(text("R  orden: %s"), text(BESTIARY_SORT_NAMES[static_cast<int>(bestiary_sort)])));
+  hint_back->set_text("Esc  volver");
+}
+
+void GameMenu::show_records()
+{
+  const Designar::DynArray<BossRecord> list = cached_records.sorted(record_sort);
+  const int total = static_cast<int>(list.size());
+  menu.keep_cursor_within(total);
+
+  if (menu.cursor() < records_scroll)
+    records_scroll = menu.cursor();
+  else if (menu.cursor() >= records_scroll + RECORDS_MAX_VISIBLE)
+    records_scroll = menu.cursor() - RECORDS_MAX_VISIBLE + 1;
+  const int max_scroll = MAX(0, total - RECORDS_MAX_VISIBLE);
+  records_scroll = CLAMP(records_scroll, 0, max_scroll);
+
+  title->set_text(text("Récords de jefes"));
+  const char * count_word = total == 1 ? "registro" : "registros";
+  subtitle->set_text(vformat(text("Orden: %s  ·  %d %s"), text(RECORD_SORT_NAMES[static_cast<int>(record_sort)]), total, text(count_word)));
+
+  if (total == 0)
+  {
+    detail->set_text(text("Aún no has derrotado a ningún jefe. Vence a Güino o a El Silbón para registrar tu marca."));
+  }
+  else
+  {
+    const int visible_end = MIN(total, records_scroll + RECORDS_MAX_VISIBLE);
+    for (int i = records_scroll; i < visible_end; ++i)
+    {
+      const BossRecord & r = list[static_cast<Designar::nat_t>(i)];
+      const String label = vformat("#%d  %s", i + 1, text(r.boss_id.c_str()));
+      const String metric = record_sort == RecordSort::Fastest
+        ? format_duration(r.duration_sec)
+        : (record_sort == RecordSort::LeastDamage ? vformat(text("%d daño"), r.damage_taken) : vformat("%d pts", r.score));
+      add_row(label, menu.cursor() == i, metric);
+    }
+    const BossRecord & cur = list[static_cast<Designar::nat_t>(menu.cursor())];
+    const int global_rank = cached_records.rank_of(cur);
+    String stats = vformat(
+      text("Posición: #%d de %d  ·  Puntaje: %d pts\nTiempo: %s  ·  Daño recibido: %d\nMuertes: %d"),
+      global_rank, total, cur.score, format_duration(cur.duration_sec), cur.damage_taken, cur.deaths);
+    if (cur.damage_taken == 0)
+      stats += text("\n¡Combate sin recibir daño!");
+    detail->set_text(stats);
+  }
+  hints->set_text(vformat(text("R  orden: %s"), text(RECORD_SORT_NAMES[static_cast<int>(record_sort)])));
+  hint_back->set_text("Esc  volver");
 }
 
 void GameMenu::show_options()
@@ -924,7 +1277,7 @@ void GameMenu::show_controls()
   add_row(text("Golpe rápido / fuerte"), false, "Clic izq. / der.");
   add_row(text("Fijar enemigo"), false, "Q");
   add_row(text("Hablar / Capilla"), false, "E");
-  add_row(text("Tomar café / Cambiar"), false, "R  /  F");
+  add_row(text("Usar objeto / Cambiar"), false, "R  /  F");
   add_row(text("Abrir bolso"), false, "I");
   add_row(text("Ver guía rápida"), false, "H");
   if (player != nullptr)
@@ -1052,10 +1405,13 @@ void GameMenu::show_inventory()
   menu.keep_cursor_within(count);
 
   title->set_text("Inventario");
+  const ItemId in_hand_item = player->progress().quick_slots().current();
   for (int i = 0; i < GRID_SLOTS; ++i)
   {
     const bool filled = i < count;
-    const bool marked = filled && (player->progress().worn() == stacks[i].item || player->progress().keepsake() == stacks[i].item);
+    const bool marked = filled && (player->progress().worn() == stacks[i].item ||
+                                   player->progress().keepsake() == stacks[i].item ||
+                                   (catalog[stacks[i].item].kind == ItemKind::Consumable && in_hand_item == stacks[i].item));
     slots[i]->show_item(filled ? stacks[i].item : NO_ITEM, filled ? stacks[i].count : 0, filled && i == menu.cursor(), marked);
   }
   if (count > 0)
@@ -1064,8 +1420,18 @@ void GameMenu::show_inventory()
     const Item & item = catalog[chosen];
     const bool worn = player->progress().worn() == chosen;
     const bool carried = player->progress().keepsake() == chosen;
-    item_name->set_text(worn ? text(item.name) + text("  ·  puesta") : carried ? text(item.name) + text("  ·  recuerdo") : text(item.name));
+    const bool in_hand = item.kind == ItemKind::Consumable && in_hand_item == chosen;
+    item_name->set_text(worn ? text(item.name) + text("  ·  puesta")
+                        : carried ? text(item.name) + text("  ·  recuerdo")
+                        : in_hand ? text(item.name) + text("  ·  en mano")
+                        : text(item.name));
     detail->set_text(text(item.description));
+    if (chosen == ItemCatalog::PHOTO)
+    {
+      hints->set_text(text("E  abrir foto"));
+      hint_back->set_text("Esc  volver");
+      return;
+    }
     if (item.kind == ItemKind::Outfit)
     {
       hints->set_text(text(worn ? "E  quitar" : "E  poner"));
@@ -1078,6 +1444,12 @@ void GameMenu::show_inventory()
       hint_back->set_text("Esc  volver");
       return;
     }
+    if (item.kind == ItemKind::Consumable && !in_hand)
+    {
+      hints->set_text(text("E  poner en mano"));
+      hint_back->set_text("Esc  volver");
+      return;
+    }
   }
   else
     detail->set_text(text("No llevas nada aquí."));
@@ -1087,24 +1459,100 @@ void GameMenu::show_inventory()
 
 String GameMenu::shop_rate() const
 {
-  const int rate = player->progress().exchange_rate(player->merchant_zone());
-  return vformat(text("Tasa ×%d,%02d"), rate / 100, rate % 100);
+  const PlayerProgress & progress = player->progress();
+  const int rate = progress.exchange_rate(player->merchant_zone());
+  return vformat(text("Tasa ×%d,%02d  ·  %d lochas"), rate / 100, rate % 100, progress.lochas());
+}
+
+void GameMenu::update_shop_detail()
+{
+  const PlayerProgress & progress = player->progress();
+  const ItemCatalog & catalog = ItemCatalog::instance();
+  const Zone zone = player->merchant_zone();
+
+  if (menu.screen() == MenuScreen::Shop)
+  {
+    static const char * const SHOP_ROW_HINTS[SHOP_ROWS] = {
+      "Compra consumibles, grasas para el machete y equipo.",
+      "Vende coleccionables al valor real de la tasa del día.",
+      "Afila tu hoja y aprende nuevas técnicas de machete.",
+      "Escucha qué cuenta el Bachaquero sobre la avenida.",
+      "Volver a la calle.",
+    };
+    const int idx = CLAMP(menu.cursor(), 0, SHOP_ROWS - 1);
+    String body = text(SHOP_ROW_HINTS[idx]);
+    if (progress.markup() > 0)
+      body += vformat(text("\n\n\"Cada vez que te mueres, yo subo.\"\nRecargo actual: +%d%%"), progress.markup());
+    else
+      body += text("\n\n\"Lo que tengo no pierde valor, pana.\"");
+    item_name->set_text(String());
+    detail->set_text(body);
+  }
+  else if (menu.screen() == MenuScreen::ShopBuy)
+  {
+    const Designar::DynArray<ItemId> stock = progress.shop_stock();
+    const int count = static_cast<int>(stock.size());
+    if (count <= 0)
+    {
+      item_name->set_text(String());
+      detail->set_text(text("No queda nada más por comprar."));
+      hints->set_disabled(true);
+    }
+    else
+    {
+      const int idx = CLAMP(menu.cursor(), 0, count - 1);
+      const ItemId id = stock[idx];
+      const Item & item = catalog[id];
+      const int price = progress.shop_price(item.value, zone);
+      const int owned = progress.inventory().count(id);
+      const bool can_afford = progress.lochas() >= price;
+      item_name->set_text(text(item.name));
+      String info = text(item.description);
+      info += vformat(text("\n\nEn tu bolso: %d"), owned);
+      if (!can_afford)
+        info += vformat(text("\nTe faltan %d lochas."), price - progress.lochas());
+      detail->set_text(info);
+      hints->set_disabled(!can_afford);
+    }
+  }
+  else if (menu.screen() == MenuScreen::ShopSell)
+  {
+    const Designar::DynArray<ItemStack> stacks = sellable();
+    const int count = static_cast<int>(stacks.size());
+    if (count <= 0)
+    {
+      item_name->set_text(String());
+      detail->set_text(text("No tienes recuerdos ni coleccionables para vender."));
+      hints->set_disabled(true);
+    }
+    else
+    {
+      const int idx = CLAMP(menu.cursor(), 0, count - 1);
+      const ItemId id = stacks[idx].item;
+      const Item & item = catalog[id];
+      const bool carried = progress.keepsake() == id;
+      item_name->set_text(carried ? text(item.name) + text("  ·  equipado") : text(item.name));
+      String info = text(item.description);
+      if (carried)
+        info += text("\n\nLo llevas equipado como recuerdo.");
+      info += text("\nPaga más mientras más sube la tasa.");
+      detail->set_text(info);
+      hints->set_disabled(false);
+    }
+  }
+  place_detail();
 }
 
 void GameMenu::show_shop()
 {
-  const PlayerProgress & progress = player->progress();
   title->set_text("Bachaquero");
   subtitle->set_text(shop_rate());
-  if (progress.markup() > 0)
-    detail->set_text(vformat(text("\"Cada vez que te mueres, yo subo.\"\nRecargo: +%d%%"), progress.markup()));
-  else
-    detail->set_text(text("\"Lo que tengo no pierde valor, pana.\""));
   add_row("Comprar", menu.cursor() == ROW_BUY);
   add_row("Vender", menu.cursor() == ROW_SELL);
   add_row("Machete", menu.cursor() == ROW_MACHETE);
   add_row("Hablar", menu.cursor() == ROW_SHOP_TALK);
   add_row("Salir", menu.cursor() == ROW_SHOP_LEAVE);
+  update_shop_detail();
   hints->set_text("E  aceptar");
   hint_back->set_text("Esc  salir");
 }
@@ -1117,18 +1565,14 @@ void GameMenu::show_shop_buy()
   const int count = static_cast<int>(stock.size());
   const Zone zone = player->merchant_zone();
   menu.keep_cursor_within(count);
-  title->set_text("Bachaquero");
+  title->set_text("Comprar");
   subtitle->set_text(shop_rate());
   for (int i = 0; i < count; ++i)
   {
     const Item & item = catalog[stock[i]];
     add_row(text(item.name), menu.cursor() == i, vformat(text("%d lochas"), progress.shop_price(item.value, zone)));
   }
-  const bool can_afford = count > 0 && progress.lochas() >= progress.shop_price(catalog[stock[menu.cursor()]].value, zone);
-  const String described = count > 0 ? text(catalog[stock[menu.cursor()]].description) + "\n" : String();
-  const String shortage = (count > 0 && !can_afford) ? text("\nNo te alcanzan las lochas.") : String();
-  detail->set_text(described + vformat(text("Tienes: %d lochas"), progress.lochas()) + shortage);
-  hints->set_disabled(!can_afford);
+  update_shop_detail();
   hints->set_text("E  comprar");
   hint_back->set_text("Esc  volver");
 }
@@ -1141,18 +1585,14 @@ void GameMenu::show_shop_sell()
   const int count = static_cast<int>(stacks.size());
   const Zone zone = player->merchant_zone();
   menu.keep_cursor_within(count);
-  title->set_text("Bachaquero");
+  title->set_text("Vender");
   subtitle->set_text(shop_rate());
   for (int i = 0; i < count; ++i)
   {
     const Item & item = catalog[stacks[i].item];
     add_row(vformat("%s  x%d", text(item.name), stacks[i].count), menu.cursor() == i, vformat(text("%d lochas"), progress.sell_price(stacks[i].item, zone)));
   }
-  if (count > 0)
-    detail->set_text(vformat(text("Paga más mientras más cae la locha.\nTienes: %d lochas"), progress.lochas()));
-  else
-    detail->set_text(text("No tienes nada que le interese."));
-  hints->set_disabled(count == 0);
+  update_shop_detail();
   hints->set_text("E  vender");
   hint_back->set_text("Esc  volver");
 }
@@ -1181,12 +1621,161 @@ void GameMenu::show_machete()
   const SkillTreeView::Entry & chosen = entries[menu.cursor()];
   const MacheteSkillInfo & info = machete_skill(chosen.slot.id);
   title->set_text(text("Machete"));
+  subtitle->set_text(shop_rate());
   item_name->set_text(text(info.name));
   show_skill_status(chosen.state, text("Aprender"), progress.skill_price(chosen.slot.id, zone));
   const String needs = chosen.state == SkillTreeView::LOCKED ? vformat(text("Necesitas %s.\n"), text(machete_skill(info.parent).name)) : String();
-  detail->set_text(text(info.description) + "\n" + needs + vformat(text("Tienes: %d lochas"), progress.lochas()));
+  detail->set_text(text(info.description) + "\n" + needs);
   hints->set_text("E  aprender");
   hint_back->set_text("Esc  volver");
+}
+
+void GameMenu::build_photo_viewer()
+{
+  if (photo_overlay != nullptr)
+    return;
+
+  photo_overlay = memnew(Control);
+  photo_overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+  photo_overlay->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+  photo_overlay->set_visible(false);
+  add_child(photo_overlay);
+
+  ColorRect * backdrop = memnew(ColorRect);
+  backdrop->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+  backdrop->set_color(Color(0.04f, 0.025f, 0.02f, 0.88f));
+  backdrop->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_overlay->add_child(backdrop);
+
+  photo_card = memnew(Control);
+  photo_card->set_size(Vector2(PHOTO_CARD_W, PHOTO_CARD_H));
+  photo_card->set_pivot_offset(Vector2(PHOTO_CARD_W * 0.5f, PHOTO_CARD_H * 0.5f));
+  photo_card->set_rotation(-0.022f);
+  photo_card->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_overlay->add_child(photo_card);
+
+  FacetPlate * paper = memnew(FacetPlate);
+  paper->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+  paper->set_style(FacetPlate::STYLE_TAG);
+  paper->set_seed(58);
+  paper->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_card->add_child(paper);
+
+  ColorRect * frame_ink = memnew(ColorRect);
+  frame_ink->set_position(Vector2(44.f, 36.f));
+  frame_ink->set_size(Vector2(652.f, 492.f));
+  frame_ink->set_color(UiPalette::INK);
+  frame_ink->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_card->add_child(frame_ink);
+
+  TextureRect * portrait = memnew(TextureRect);
+  portrait->set_position(Vector2(50.f, 42.f));
+  portrait->set_size(Vector2(640.f, 480.f));
+  Ref<Texture2D> photo_tex = ResourceLoader::get_singleton()->load("res://ui/icons/family_photo_full.png");
+  if (!photo_tex.is_valid())
+    photo_tex = ResourceLoader::get_singleton()->load("res://ui/icons/family_photo.png");
+  portrait->set_texture(photo_tex);
+  portrait->set_expand_mode(TextureRect::EXPAND_IGNORE_SIZE);
+  portrait->set_stretch_mode(TextureRect::STRETCH_KEEP_ASPECT_COVERED);
+  portrait->set_texture_filter(CanvasItem::TEXTURE_FILTER_LINEAR_WITH_MIPMAPS);
+  portrait->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_card->add_child(portrait);
+
+  Label * photo_title = memnew(Label);
+  photo_title->set_position(Vector2(46.f, 540.f));
+  photo_title->set_size(Vector2(648.f, 36.f));
+  photo_title->set_theme_type_variation("SignLabel");
+  photo_title->add_theme_font_size_override("font_size", 28);
+  photo_title->add_theme_color_override("font_color", UiPalette::TERRACOTTA);
+  photo_title->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+  photo_title->set_text(text("FOTO DE MAMÁ"));
+  photo_title->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_card->add_child(photo_title);
+
+  Label * caption = memnew(Label);
+  caption->set_position(Vector2(50.f, 580.f));
+  caption->set_size(Vector2(640.f, 134.f));
+  caption->add_theme_font_size_override("font_size", 20);
+  caption->add_theme_color_override("font_color", UiPalette::INK);
+  caption->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+  caption->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+  caption->set_text(text("«Hijo, si vuelves y ya no estoy en casa, no te quedes en la ciudad.\nSeguí hacia el sur, más allá del llano, donde todavía queda familia.\nCuídate del silencio en la noche.»"));
+  caption->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  photo_card->add_child(caption);
+
+  photo_close_hint = memnew(KeyButton);
+  photo_close_hint->set_size(Vector2(280.f, 46.f));
+  photo_close_hint->set_align(1);
+  photo_close_hint->set_text(text("Esc  Cerrar foto"));
+  photo_overlay->add_child(photo_close_hint);
+}
+
+void GameMenu::layout_photo_viewer()
+{
+  if (photo_card == nullptr || get_viewport() == nullptr)
+    return;
+  const Vector2 win = get_viewport_rect().size;
+  const float scale = CLAMP(MIN(win.y / 960.f, (win.x * 0.90f) / PHOTO_CARD_W), 0.55f, 1.15f);
+  photo_card->set_scale(Vector2(scale, scale));
+  photo_card->set_position(Vector2(win.x * 0.5f - PHOTO_CARD_W * 0.5f, win.y * 0.46f - PHOTO_CARD_H * 0.5f));
+  if (photo_close_hint != nullptr)
+  {
+    photo_close_hint->set_scale(Vector2(scale, scale));
+    photo_close_hint->set_position(Vector2(win.x * 0.5f - 140.f * scale, win.y * 0.46f + (PHOTO_CARD_H * 0.5f + 22.f) * scale));
+  }
+}
+
+void GameMenu::open_photo_viewer()
+{
+  build_photo_viewer();
+  if (sheet_tween.is_valid())
+    sheet_tween->kill();
+  photo_standalone = !menu.is_open();
+  photo_open = true;
+  photo_opened_msec = Time::get_singleton()->get_ticks_msec();
+
+  set_visible(true);
+  set_modulate(Color(1.f, 1.f, 1.f, 1.f));
+  if (photo_standalone)
+  {
+    sheet->set_visible(false);
+    shade->set_visible(false);
+    board->set_visible(false);
+    get_tree()->set_pause(true);
+    Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_VISIBLE);
+    dim_world(true);
+    if (Control * prompt = get_node<Control>("../Prompt"))
+      prompt->set_visible(false);
+  }
+  layout_photo_viewer();
+  photo_overlay->set_visible(true);
+  photo_overlay->set_modulate(Color(1.f, 1.f, 1.f, 0.f));
+  Ref<Tween> tween = create_tween();
+  tween->tween_property(photo_overlay, "modulate:a", 1.f, 0.25f)->set_trans(Tween::TRANS_CUBIC)->set_ease(Tween::EASE_OUT);
+  UiSounds::play(this, "Open");
+}
+
+void GameMenu::close_photo_viewer()
+{
+  if (!photo_open)
+    return;
+  photo_open = false;
+  UiSounds::play(this, "Close");
+  if (photo_overlay != nullptr)
+    photo_overlay->set_visible(false);
+
+  if (photo_standalone)
+  {
+    photo_standalone = false;
+    sheet->set_visible(true);
+    shade->set_visible(true);
+    set_visible(false);
+    dim_world(false);
+    get_tree()->set_pause(false);
+    Input::get_singleton()->set_default_cursor_shape(Input::CURSOR_ARROW);
+    Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_CAPTURED);
+    closed_tick = Engine::get_singleton()->get_physics_frames();
+  }
 }
 
 void GameMenu::accept_skill()

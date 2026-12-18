@@ -146,6 +146,7 @@ private:
   float circle_side = 1.f;
   float whistle_cooldown = 0.f;
   float adapt_sync_timer = 0.f;
+  float death_timer = 0.f;
   float step_scale = 1.f;
   float applied_slow = 1.f;
 

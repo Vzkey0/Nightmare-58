@@ -50,13 +50,28 @@ void LootPickup::_process(double delta)
 void LootPickup::show_model()
 {
   const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load("res://models/props/" + item_key + ".glb");
+  if (!scene.is_valid())
+    return;
   Node3D * model = Object::cast_to<Node3D>(scene->instantiate());
+  if (model == nullptr)
+    return;
   spinner = get_node<Node3D>("Spinner");
+  if (spinner == nullptr)
+  {
+    model->queue_free();
+    return;
+  }
   spinner->add_child(model);
 
-  const MeshInstance3D * mesh = Object::cast_to<MeshInstance3D>(model->find_children("*", "MeshInstance3D", true, false)[0]);
+  const TypedArray<Node> meshes = model->find_children("*", "MeshInstance3D", true, false);
+  if (meshes.is_empty())
+    return;
+  const MeshInstance3D * mesh = Object::cast_to<MeshInstance3D>(meshes[0]);
+  if (mesh == nullptr)
+    return;
   const AABB bounds = mesh->get_aabb();
-  const float scale = MAX(1.f, SHOWN_SIZE / bounds.get_longest_axis_size());
+  const float longest = bounds.get_longest_axis_size();
+  const float scale = longest > 0.001f ? MAX(1.f, SHOWN_SIZE / longest) : 1.f;
   model->set_scale(Vector3(scale, scale, scale));
   model->set_position(-bounds.get_center() * scale);
 }

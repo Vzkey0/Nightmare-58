@@ -64,23 +64,19 @@ float PlayerActions::step_scale(float gap, float clip_step)
   return std::clamp(gap / clip_step, MIN_STEP_SCALE, MAX_STEP_SCALE);
 }
 
-PlayerActions::PlayerActions()
+PlayerActions::PlayerActions() : combo(3)
 {
-  combo.append(PlayerAction::Attack);
-  combo.append(PlayerAction::Attack2);
-  combo.append(PlayerAction::Attack3);
+  combo[0] = PlayerAction::Attack;
+  combo[1] = PlayerAction::Attack2;
+  combo[2] = PlayerAction::Attack3;
 }
 
 PlayerAction PlayerActions::next_attack() const
 {
-  bool found = false;
-  for (const PlayerAction step : combo)
-  {
-    if (found)
-      return step;
-    found = step == last_step;
-  }
-  return combo.get_first();
+  for (Designar::nat_t i = 0; i < combo.size(); ++i)
+    if (combo[i] == last_step)
+      return combo[(i + 1) % combo.size()];
+  return combo[0];
 }
 
 float PlayerActions::interrupt_time(PlayerAction pressed) const

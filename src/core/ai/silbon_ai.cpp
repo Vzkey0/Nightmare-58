@@ -140,7 +140,7 @@ void SilbonAI::update(float delta)
   }
 }
 
-EnemyAction SilbonAI::select_attack(float distance)
+int SilbonAI::prepare_candidates(float distance)
 {
   priority_heap.clear();
   for (int i = 0; i < ATTACK_COUNT; ++i)
@@ -155,10 +155,41 @@ EnemyAction SilbonAI::select_attack(float distance)
 
     priority_heap.insert(SilbonCandidate{spec.action, score(i, distance)});
   }
+  return static_cast<int>(priority_heap.size());
+}
 
+EnemyAction SilbonAI::pop_next_attack()
+{
+  if (priority_heap.is_empty())
+    return EnemyAction::None;
+  return priority_heap.get().action;
+}
+
+EnemyAction SilbonAI::select_attack(float distance)
+{
+  prepare_candidates(distance);
   if (priority_heap.is_empty())
     return EnemyAction::None;
   return priority_heap.top().action;
+}
+
+void SilbonAI::ranked_candidates(float distance, Designar::DynArray<SilbonCandidate> & out) const
+{
+  out.clear();
+  Designar::FixedHeap<SilbonCandidate, HigherAttackPriority, ATTACK_COUNT> scratch;
+  for (int i = 0; i < ATTACK_COUNT; ++i)
+  {
+    const SilbonAttackSpec & spec = SPECS[i];
+    if (static_cast<int>(current_phase) < static_cast<int>(spec.min_phase))
+      continue;
+    if (cooldowns[i] > 0.f)
+      continue;
+    if (distance < spec.min_range || distance > spec.max_range)
+      continue;
+    scratch.insert(SilbonCandidate{spec.action, score(i, distance)});
+  }
+  while (!scratch.is_empty())
+    out.append(scratch.get());
 }
 
 void SilbonAI::commit_attack(EnemyAction action)

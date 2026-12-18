@@ -67,6 +67,7 @@ private:
   void finish_intro_cinematic(bool skipped);
   void cleanup_intro_nodes();
   void draw_skip_ring();
+  godot::Vector3 clamp_in_front_of_barrier(const godot::Vector3 & eye, const godot::Vector3 & to_boss, float clearance = 0.78f) const;
 
   godot::NodePath boss_path;
   godot::NodePath barrier_path;

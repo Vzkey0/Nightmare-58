@@ -25,21 +25,22 @@ implementarse.
 
 | Sistema | Propuesta del PDD | Ficha |
 |---|---|---|
-| Zonas | Árbol n-ario | Pendiente |
-| Combos y estados alterados | Listas | J-016 para los estados alterados; combos, pendiente |
-| Objeto rápido | Lista recorrida en círculo | J-013 |
-| Rastro de enemigos | Lista de posiciones | Pendiente |
-| Búfer de inputs | Cola | J-004 |
-| Menús anidados | Pila | J-014 |
-| Ataque del jefe | Heap | J-017 |
-| Base de objetos | Tabla hash | J-007 |
-| Bestiario | Trie | Pendiente |
-| Lock-on | `insertion_sort` | Pendiente |
+| Zonas y viaje rápido | Árbol n-ario | J-020 (`Designar::MTreeNode`) |
+| Combos y estados alterados | Listas | J-016 (`SLList` para estados alterados); J-024 (`FixedArray` para combo) |
+| Objeto rápido | Lista recorrida en círculo | J-013 (`FixedQueue` de capacidad 12) |
+| Rastro de enemigos / arma | Lista de posiciones | J-011 (retirada: fantasma eliminado); J-023 (`FixedDeque` en `WeaponTrail`) |
+| Búfer de inputs | Cola | J-004 (`FixedQueue`) |
+| Menús anidados | Pila | J-014 (`FixedStack`) |
+| Ataque del jefe y perfil adaptativo | Heap | J-017 (`FixedHeap` con extracción de respaldos) y J-021 (`FixedQueue` deslizante) |
+| Base de objetos | Tabla hash | J-007 (`HashMap` + `DynArray`) |
+| Bestiario con autocompletado | Trie | J-019 (`Designar::Trie<char>`) |
+| Lock-on | `insertion_sort` | J-018 (`DynArray` + `insertion_sort` + medición de cruce vs `QuadTree`) |
 | Rutas de enemigos | `NavigationAgent3D` de Godot | Malla horneada en `game/navigation/`: no se recalcula al cargar |
 | Inventario | `merge_sort` | J-008 y J-009 |
-| Récords | `quicksort` | Pendiente |
+| Récords por jefe | `quicksort` | J-022 (`quicksort` + `RankedAVLTree`) |
 | Botín | `binary_search` | J-010: gana el recorrido lineal |
-| Nivel, fase, tasa de cambio | `binary_search` | J-015 para la tasa de cambio; fases de jefe en J-017 (umbrales fijos `O(1)`); nivel pendiente |
+| Nivel, fase, tasa de cambio | `binary_search` | J-015 para la tasa de cambio; fases de jefe en J-017 (umbrales fijos `O(1)`) |
+| Diálogos, estela, caché de audio/VFX | Contenedores DeSiGNAR (0 STL) | J-023 (`DynQueue`, `FixedDeque`, `HashMap`, `FixedArray`) |
 
 ## Fichas
 
@@ -185,7 +186,7 @@ implementarse.
 - **Estado:** Aceptada
 - **Código:** `src/core/progression/item_catalog.hpp`, `ItemCatalog`
 - **Crítico:** No. Se busca al recoger un objeto y al cargar la partida
-- **Datos:** 6 objetos hoy y unos 30 al terminar el capítulo; se midió con 30 y 300
+- **Datos:** 13 objetos en el capítulo 1 (consumibles, coleccionables, arma y gorra); se midió con 30 y 300
 - **Operaciones:** traducir una clave de texto a un `ItemId` y leer un objeto por `ItemId`. Domina
   la lectura por `ItemId`
 - **Elegida:** `HashMap` de clave a `ItemId`, `O(1)` promedio, y `DynArray` indexado por `ItemId`,
@@ -321,7 +322,7 @@ implementarse.
 - **Estado:** Aceptada. Cambia lo propuesto en el PDD (lista recorrida en círculo)
 - **Código:** `src/core/progression/quick_slots.hpp`, `QuickSlots::slots`
 - **Crítico:** No. Corre al pulsar el botón
-- **Datos:** 4 espacios como máximo
+- **Datos:** 12 espacios como máximo (`QuickSlots::CAPACITY = 12`, cubriendo los 7 consumibles actuales del capítulo 1 con margen para capítulos futuros)
 - **Operaciones:** leer el objeto actual y pasar al siguiente
 - **Elegida:** `FixedQueue`. El frente es el objeto en la mano, y pasar al siguiente es sacarlo y volverlo
   a poner. Ambos pasos son `O(1)` y no reservan memoria
@@ -333,9 +334,9 @@ implementarse.
 ## J-014: Menús anidados con `FixedStack`
 
 - **Estado:** Aceptada
-- **Código:** `src/core/menu_stack.hpp`, `MenuStack::screens`
+- **Código:** `src/core/ui/menu_stack.hpp`, `MenuStack::screens`
 - **Crítico:** No. Corre con la entrada del jugador
-- **Datos:** 2 niveles hoy; 4 como máximo
+- **Datos:** hasta 4 niveles en el flujo actual (`Title → Slots → Confirm → Name` y `Pause → Bestiary/Records`); capacidad ampliada a `MAX_DEPTH = 8` con guardas `is_full()` / `is_empty()` para blindar contra desbordamientos
 - **Operaciones:** abrir una pantalla, volver y leer la actual
 - **Elegida:** `FixedStack`. Todo es `O(1)`, y cada entrada guarda su cursor, así que al volver se regresa
   a la fila que se dejó
@@ -365,7 +366,7 @@ implementarse.
 ## J-016: Estados alterados con `SLList`
 
 - **Estado:** Aceptada
-- **Código:** `src/core/status_effects.hpp`, `StatusEffects::effects`
+- **Código:** `src/core/combat/status_effects.hpp`, `StatusEffects::effects`
 - **Crítico:** Sí. `update` corre en cada tick físico por enemigo
 - **Datos:** hasta 4 efectos por enemigo: tres quemaduras y un frío; se midió también con 40
 - **Operaciones:** descontar el tiempo de cada efecto en cada tick, agregar uno por golpe con grasa y
@@ -430,8 +431,120 @@ implementarse.
   **31,05 a 31,15 ns** por decisión.
 - **Conclusión:** `FixedHeap` modela directamente la competencia por prioridad dinámica del repertorio de El
   Silbón sin asignaciones en caliente, supera claramente a `DynHeap` y a ordenar un arreglo al escalar el
-  conjunto de habilidades, y su costo real (~31 ns a 10 Hz, < 0,0002 % de un frame de 16,6 ms) hace irrelevante
-  la diferencia de ~15 ns frente al máximo lineal. Para las fases del jefe, los umbrales directos en `O(1)`
-  simplifican la transición con `enrage` y escalado monotónico de velocidad (`1,0×`, `1,15×`, `1,3×`) y
-  enfriamientos (`1,0×`, `0,85×`, `0,7×`).
+  conjunto de habilidades, y su costo real (~30,7 ns a 10 Hz, < 0,0002 % de un frame de 16,6 ms) hace irrelevante
+  la diferencia de ~15 ns frente al máximo lineal. En `SilbonEnemy::think()` se aprovecha de forma efectiva la
+  extracción sucesiva `prepare_candidates()` + `pop_next_attack()` (`O(lg k)`): si el candidato tope requiere
+  encarar al jugador o línea de vista directa (`BoneThrow`, `SilbonLunge`) y es rechazado por el contexto, el
+  jefe extrae el siguiente mejor ataque del heap sin re-escanear (por ejemplo, liberando `Scream` radial de 360°
+  para castigar flanqueos). Para las fases del jefe, los umbrales directos en `O(1)` simplifican la transición con
+  `enrage` y escalado monotónico de velocidad (`1,0×`, `1,15×`, `1,3×`) y enfriamientos (`1,0×`, `0,85×`, `0,7×`).
+
+## J-018: Lock-on con `DynArray` + `insertion_sort` (y punto de cruce frente a `QuadTree`)
+
+- **Estado:** Aceptada
+- **Código:** `src/core/combat/lock_on.hpp` (`LockOnList`) y `src/game/player/player_combat.cpp` (`gather_lock_candidates`, `lock_nearest`, `switch_lock`)
+- **Crítico:** Sí. Corre al pulsar fijado o cambiar de objetivo en combate; reutiliza `LockOnList::candidates` y compara distancias al cuadrado (`distance_squared_to`, sin `sqrt`) en una sola consulta al grupo `targets`
+- **Datos:** hasta 8 enemigos activos en rango; se midió con 8, 80 (10×) y 400 objetivos en el plano XZ
+- **Operaciones:** filtrar objetivos en rango y ordenar por distancia creciente para probar la línea de vista (raycast costoso de Godot) empezando por el más cercano
+- **Elegida:** barrido lineal sobre el grupo de objetivos con distancia al cuadrado + `Designar::insertion_sort` sobre `Designar::DynArray<LockCandidate>` (`O(n + d)` en arreglos casi ordenados, memoria auxiliar `O(1)`)
+- **Descartadas:**
+  - `Designar::merge_sort`: memoria auxiliar `O(n)`; empata a 8 objetivos y solo gana a partir de decenas de objetivos.
+  - `Designar::QuadTree`: aunque su consulta espacial en plano XZ escala mejor, con 8 enemigos fue ~3,6× más lento que el barrido lineal y con 80 enemigos siguió perdiendo (~2×); recién cruza y supera al barrido lineal alrededor de los 400 puntos estáticos (y además los enemigos se mueven cada frame, lo que obligaría a reconstruir o actualizar el árbol).
+- **Medición:** Intel Core i5-13420H, Windows 11, GCC UCRT64, modo Release, con `benchmarks/lock_on_benchmark.cpp`. Mediana de 101 muestras de 500 operaciones, en tres ejecuciones, en nanosegundos por consulta:
+
+  | Objetivos (`n`) | `insertion_sort` | `merge_sort` | Rango lineal | Rango `QuadTree` |
+  |---|---|---|---|---|
+  | 8 | 46,8 a 52,8 | 48,2 a 50,0 | 2,6 | 9,2 a 9,4 |
+  | 80 | 1 090,8 a 1 144,4 | 755,8 a 771,2 | 21,8 | 43,6 a 44,6 |
+  | 400 | 25 081,8 a 25 445,6 | 7 163,2 a 7 272,2 | 107,2 | 83,0 a 83,8 |
+
+- **Conclusión:** con el tamaño real del juego (≤ 8 enemigos activos), el barrido lineal con distancia al cuadrado y `insertion_sort` minimizan tanto el tiempo (~50 ns en total) como la memoria extra (`O(1)`). La medición demuestra exactamente el punto de cruce (~400 puntos) a partir del cual convendría migrar a `QuadTree` + `merge_sort`.
+
+## J-019: Bestiario con `Designar::Trie<char>`, ordenamiento multi-criterio y desbloqueo progresivo
+
+- **Estado:** Aceptada
+- **Código:** `src/core/progression/bestiary.hpp`, `src/core/progression/bestiary.cpp` (`Bestiary::prefix_trie`, `Bestiary::sorted`), `PlayerController::unlock_bestiary` y pantalla `MenuScreen::Bestiary` en `src/game/ui/game_menu.cpp`
+- **Crítico:** No. Corre únicamente al abrir o reordenar el menú Bestiario (con el juego en pausa) o en consultas de prefijo desde el núcleo
+- **Datos:** 10 entradas en el capítulo 1 (5 criaturas desbloqueables al derrotarlas + 5 relatos de lore con alias normalizados sin tildes); se midió con 10 y 100 entradas (10×)
+- **Operaciones:** indexar términos normalizados y validar prefijos en `O(L)` con `Designar::Trie<char>` + `HashMap` en el núcleo, consultar bits de desbloqueo en `DynBitSet` (`O(1)`, J-012) y ordenar la vista visible en UI con `Designar::quicksort` por *Dificultad*, *Zona*, *Descubiertos* o *A-Z* (`O(n lg n)`)
+- **Elegida:** `Designar::Trie<char>` + `HashMap<std::string, Designar::DynArray<int>>` para la indexación y búsqueda por prefijo en `src/core/`, combinado con `Designar::quicksort` y bits 230–234 del `DynBitSet` para ofrecer en interfaz un bestiario desbloqueable y ordenable sin exponer jerga técnica al jugador
+- **Descartadas:** recorrido lineal sobre un `DynArray` de nombres (`O(n · L)`): ganó con 10 entradas por menor constante, pero creció ~5,7× al pasar a 100 entradas y perdió frente al `Trie`; mantener un campo de texto técnico ("Trie") en la UI resultó menos útil en juego que ordenar por dificultad, zona o criaturas descubiertas
+- **Medición:** Intel Core i5-13420H, Windows 11, GCC UCRT64, modo Release, con `benchmarks/bestiary_benchmark.cpp`. Mediana de 101 muestras de 500 consultas de prefijo (mezcla de prefijos existentes e inexistentes), en tres ejecuciones, en nanosegundos por consulta:
+
+  | Entradas (`n`) | `Designar::Trie` | Barrido lineal (`DynArray`) |
+  |---|---|---|
+  | 10 | 111,6 a 113,0 | 31,4 a 33,4 |
+  | 100 | 136,6 a 139,4 | 184,0 a 185,2 |
+
+- **Conclusión:** al multiplicar por 10 las entradas del bestiario, el tiempo del `Trie` apenas varió (+23 %) mientras que el barrido lineal se multiplicó casi por 6 y perdió. En la interfaz de usuario se prioriza la experiencia de juego mediante desbloqueo progresivo (`???` hasta vencer cada criatura) y ordenamiento por criterios útiles.
+
+## J-020: Jerarquía de zonas y viaje rápido con `Designar::MTreeNode`
+
+- **Estado:** Aceptada
+- **Código:** `src/core/world/world_tree.hpp`, `src/core/world/world_tree.cpp` (`WorldTree`) e integración en `src/game/player/player_interaction.cpp` (`has_chapel_teleport`, `chapel_teleport_label`, `teleport_from_chapel`)
+- **Crítico:** No. Corre al acercarse o interactuar con una capilla
+- **Datos:** 8 nodos en el capítulo 1 (`Capítulo 1 → Regiones → Capillas / Subzonas`); crecerá a unas decenas al añadir los capítulos siguientes
+- **Operaciones:** recorrer el árbol en preorden (`O(n)`) podando ramas aún bloqueadas (como El Llano antes de descubrirlo) para listar las capillas disponibles para viaje rápido, y reconstruir la ruta jerárquica hasta la raíz subiendo por `get_parent()` (`O(h)`)
+- **Elegida:** `Designar::MTreeNode<WorldZoneInfo>`, tal como se definió en `docs/PDD.md` §5. Modela directamente la contención capítulo → región → subzona/capilla con cualquier número de hijos y reemplaza condiciones `if/else` fijas al agregar nuevas regiones
+- **Descartadas:** condiciones fijas entre 2 capillas en `PlayerController` (no escalan al agregar más regiones ni representan la jerarquía del mundo); un arreglo plano con índice al padre obligaría a mantener los enlaces manualmente
+- **Medición:** No aplica. No es código crítico y con decenas de nodos el recorrido en preorden es despreciable (misma estructura `MTreeNode` ya medida en J-002 a ~10 ns para 16 nodos)
+- **Conclusión:** cumple exactamente la propuesta de árbol n-ario de zonas del PDD con la misma estructura `MTreeNode` de DeSiGNAR que usa el árbol de habilidades (J-001).
+
+## J-021: Ventana deslizante de telemetría adaptativa con `Designar::FixedQueue`
+
+- **Estado:** Aceptada
+- **Código:** `src/core/ai/combat_profile.hpp` y `src/core/ai/combat_profile.cpp` (`CombatProfile::recent_events`, `CombatProfile::analyze`)
+- **Crítico:** Sí. `push_recent()` corre en cada acción de combate del jugador (golpes, esquives, lanzamientos, curaciones)
+- **Datos:** ventana fija de los últimos 32 eventos de combate (`RECENT_WINDOW = 32`), combinada con contadores históricos persistidos en `combat_profile.json`
+- **Operaciones:** insertar evento nuevo al final, expulsar el más antiguo si la ventana está llena y actualizar histogramas incrementales en `O(1)` sin recorrer la cola ni reservar memoria
+- **Elegida:** `Designar::FixedQueue<CombatEvent, 32>` + histogramas de conteo por tipo de evento. Permite mezclar 55 % de hábitos recientes con 45 % de historial acumulado para que El Silbón se adapte en vivo a cambios de táctica durante la misma pelea (observable en tiempo real en el panel `F9`)
+- **Descartadas:** usar solo contadores acumulados de toda la partida impedía que el jefe reaccionara a un cambio de estilo en medio del combate; una `SLList` reservaría un nodo por cada acción del jugador en código crítico
+- **Medición:** No aplica medición separada: comparte exactamente la misma estructura y patrón `O(1)` sin reservas de memoria ya medida en J-004 (`FixedQueue`, ~0,45 ns por operación).
+- **Conclusión:** añade reactividad en tiempo real a la IA adaptativa de El Silbón con costo constante `O(1)` y cero asignaciones dinámicas.
+
+## J-022: Récords de jefes con `Designar::quicksort` y `Designar::RankedAVLTree`
+
+- **Estado:** Aceptada
+- **Código:** `src/core/progression/boss_records.hpp`, `src/core/progression/boss_records.cpp` (`BossRecords`), `src/game/world/boss_records_file.cpp` y pantalla `MenuScreen::Records` en `src/game/ui/game_menu.cpp`
+- **Crítico:** No. Corre al derrotar a un jefe (Güino o El Silbón) y al abrir o cambiar el orden en la pantalla de Récords
+- **Datos:** historial persistido de victorias por jefe; se midió con 20 y 200 registros (10×)
+- **Operaciones:** registrar una marca y consultar su posición global `#k de N` y el `k`-ésimo mejor intento (`O(lg n)`), y reordenar la tabla completa por puntaje, tiempo o menor daño recibido (`O(n lg n)`)
+- **Elegida:** `Designar::RankedAVLTree<BossRecord, HigherBossScore>` para estadísticas de orden (`position()` y `select()` en `O(lg n)` garantizado) + `Designar::quicksort` para las vistas multi-criterio donde cada registro lleva desempate único (`sequence`) y la estabilidad no es necesaria
+- **Descartadas:** `merge_sort` (necesita memoria auxiliar `O(n)` y fue ~2× más lento con 200 registros) y `heap_sort` (fue ~2,1× más lento en ambos tamaños). Ordenar el arreglo completo solo para consultar el rango global `#k` costó > 400× más que `RankedAVLTree::position()`
+- **Medición:** Intel Core i5-13420H, Windows 11, GCC UCRT64, modo Release, con `benchmarks/boss_records_benchmark.cpp`. Mediana de 101 muestras de 200 operaciones, en tres ejecuciones, en nanosegundos por operación:
+
+  | Registros (`n`) | `quicksort` | `merge_sort` | `heap_sort` | `RankedAVLTree` (`rank` + `select`) |
+  |---|---|---|---|---|
+  | 20 | 703,0 a 716,0 | 695,0 a 706,5 | 1 565,5 a 1 577,5 | 23,0 a 23,5 |
+  | 200 | 15 017,0 a 15 197,5 | 28 942,0 a 30 102,0 | 32 096,0 a 32 715,0 | 33,0 a 37,0 |
+
+- **Conclusión:** `quicksort` duplica en velocidad a `merge_sort` y `heap_sort` al escalar a 200 registros sin memoria extra de mezcla, y `RankedAVLTree` responde el rango y la selección `k`-ésima en ~35 ns.
+
+## J-023: Estructuras DeSiGNAR en la capa de motor (`DynQueue`, `FixedDeque`, `HashMap`, `FixedArray`) — 0 contenedores STL
+
+- **Estado:** Aceptada
+- **Código:**
+  - `src/game/ui/dialogue_box.hpp` (`Designar::DynQueue<DialogueLine>`)
+  - `src/game/weapons/weapon_trail.hpp` (`Designar::FixedDeque<Sample, 20>`)
+  - `src/game/world/music_manager.hpp` (`Designar::HashMap<std::string, Ref<AudioStream>>`)
+  - `src/game/world/vfx_helper.cpp` (`Designar::FixedArray<Ref<Texture2D>>` + `Designar::HashMap` + `Designar::DynArray`)
+- **Crítico:** Sí en `WeaponTrail::_process` (cada frame durante ataques) y `VfxHelper` (cada impacto); no en `DialogueBox` y `MusicManager`
+- **Datos:** colas de 1 a 10 líneas de diálogo; 20 muestras en la estela del machete; 20 texturas VFX y ~25 pistas de audio en caché
+- **Operaciones:** consumo FIFO en diálogos (`O(1)`), ventana doble extremo push-front/pop-back sin reservas en `WeaponTrail` (`O(1)`), y caché de recursos en `O(1)` promedio (`HashMap`) o `O(1)` directo (`FixedArray`)
+- **Elegida:** contenedores nativos de DeSiGNAR en toda la capa `src/game/`, eliminando el 100 % de `std::vector` y `godot::HashMap` y protegiendo las fronteras GDExtension con `N58::safe_call` (`src/game/common/safe_guard.hpp`)
+- **Descartadas:** `std::vector` (prohibido por la regla de DeSiGNAR en `Convenciones.md` §6), `godot::HashMap` (dependencia de plantilla del motor en vez de DeSiGNAR), arreglo circular manual en `WeaponTrail` (propenso a errores de índice modular) y recarga repetida por `ResourceLoader::load` en cada partícula VFX
+- **Medición:** No aplica (operaciones `O(1)` puras que evitan lookups repetidos de disco/recursos de Godot).
+- **Conclusión:** garantiza cumplimiento estricto de 0 contenedores STL en todo `src/`, mejora la legibilidad y elimina búsquedas repetidas de texturas durante combate.
+
+## J-024: Cadena de combo ligero con `Designar::FixedArray`
+
+- **Estado:** Aceptada (reemplaza la propuesta inicial `SLList` en `PlayerActions::combo`)
+- **Código:** `src/core/player/player_actions.hpp` y `src/core/player/player_actions.cpp` (`PlayerActions::combo`)
+- **Crítico:** Sí. `next_attack()` corre en `_physics_process` al encadenar ataques
+- **Datos:** cadena fija de 3 golpes ligeros (`Attack → Attack2 → Attack3`)
+- **Operaciones:** inicializar los 3 pasos una vez y avanzar al siguiente paso de forma circular (`(i + 1) % size`)
+- **Elegida:** `Designar::FixedArray<PlayerAction>` de tamaño 3. Memoria contigua en un solo bloque, acceso `O(1)` por índice y sin nodos enlazados dispersos
+- **Descartadas:** `Designar::SLList<PlayerAction>` reservaba 3 nodos independientes en heap por instancia pese a que la cadena nunca muta durante la partida
+- **Medición:** No aplica (`n = 3` contiguo en caché frente a 3 punteros).
+- **Conclusión:** simplifica la estructura y elimina reservas por nodo sin perder claridad.
 

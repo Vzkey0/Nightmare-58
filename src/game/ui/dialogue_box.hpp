@@ -1,7 +1,9 @@
 #pragma once
 
 #include <functional>
-#include <vector>
+
+#include <array.hpp>
+#include <queue.hpp>
 
 #include <godot_cpp/classes/audio_stream_player.hpp>
 #include <godot_cpp/classes/control.hpp>
@@ -37,7 +39,7 @@ public:
   bool holds_input() const;
 
   void start(
-    const std::vector<DialogueLine> & lines,
+    const Designar::DynArray<DialogueLine> & lines,
     const godot::String & player_name,
     std::function<void(bool)> on_speaker_change = nullptr,
     std::function<void()> on_complete = nullptr,
@@ -54,13 +56,14 @@ private:
   KeyButton * hint_button = nullptr;
   godot::AudioStreamPlayer * typewriter = nullptr;
 
-  std::vector<DialogueLine> queue;
+  // J-023: subtitles are consumed strictly FIFO, one line at a time, using DeSiGNAR DynQueue.
+  Designar::DynQueue<DialogueLine> queue;
   godot::String protagonist_name;
   std::function<void(bool)> speaker_callback;
   std::function<void()> complete_callback;
   std::function<void(int)> line_callback;
 
-  int index = 0;
+  int line_index = 0;
   bool open_state = false;
   bool typing = false;
   bool quiet = false;

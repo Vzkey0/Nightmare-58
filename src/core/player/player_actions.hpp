@@ -1,6 +1,6 @@
 #pragma once
 
-#include <list.hpp>
+#include <array.hpp>
 #include <queue.hpp>
 
 #include <core/combat/stamina.hpp>
@@ -131,8 +131,8 @@ private:
   float interrupt_time(PlayerAction pressed) const;
   void interrupt(PlayerAction forced);
 
-  // A list so a weapon upgrade can append a step.
-  Designar::SLList<PlayerAction> combo;
+  // J-024: fixed 3-step light combo chain; FixedArray keeps steps contiguous with O(1) indexed access.
+  Designar::FixedArray<PlayerAction> combo;
 
   // J-004: small fixed capacity, so reads and writes never reserve memory.
   Designar::FixedQueue<Press, BUFFER_SIZE> buffer;
