@@ -1,11 +1,15 @@
 #include "player_controller.hpp"
 #include <game/enemies/combat_target.hpp>
+#include <game/ui/combat_profile_overlay.hpp>
 #include <game/ui/dialogue_box.hpp>
 #include <game/ui/game_menu.hpp>
 #include <game/ui/stat_bar.hpp>
+#include <game/ui/tutorial_overlay.hpp>
 #include <game/weapons/weapon_trail.hpp>
 #include <game/world/chapel.hpp>
+#include <game/world/combat_profile_file.hpp>
 #include <game/npcs/dialogue_npc.hpp>
+#include <game/world/level_transition.hpp>
 #include <game/world/lost_lochas.hpp>
 #include <game/npcs/merchant.hpp>
 #include <game/world/shortcut_gate.hpp>
@@ -13,11 +17,18 @@
 #include <game/ui/game_settings.hpp>
 #include <game/ui/item_slot.hpp>
 #include <game/ui/facet_plate.hpp>
+#include <game/ui/ui_palette.hpp>
+#include <game/ui/ui_sounds.hpp>
+#include <game/world/music_manager.hpp>
 #include <game/world/save_file.hpp>
+#include <game/world/vfx_helper.hpp>
 
 #include <godot_cpp/classes/animation_library.hpp>
+#include <godot_cpp/classes/canvas_layer.hpp>
+#include <godot_cpp/classes/color_rect.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/input.hpp>
+#include <godot_cpp/classes/input_event_mouse_button.hpp>
 #include <godot_cpp/classes/input_event_mouse_motion.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
@@ -26,9 +37,13 @@
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/scene_tree_timer.hpp>
 #include <godot_cpp/classes/skeleton3d.hpp>
+#include <godot_cpp/classes/theme.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/classes/time.hpp>
+#include <godot_cpp/classes/callback_tweener.hpp>
+#include <godot_cpp/classes/interval_tweener.hpp>
 #include <godot_cpp/classes/method_tweener.hpp>
+#include <godot_cpp/classes/property_tweener.hpp>
 #include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/math.hpp>
@@ -71,17 +86,15 @@ constexpr float TILT_PER_ACCELERATION = 0.012f;
 constexpr float MAX_LEAN = 0.14f;
 constexpr float LEAN_RATE = 9.f;
 
-constexpr float BLEND_TO_RUN = 0.15f;
-constexpr float BLEND_TO_IDLE = 0.24f;
+constexpr float BLEND_TO_RUN = 0.14f;
+constexpr float BLEND_TO_IDLE = 0.22f;
 constexpr float BLEND_TO_DODGE = 0.05f;
-constexpr float BLEND_TO_ATTACK = 0.09f;
-constexpr float BLEND_TO_FALL = 0.25f;
-constexpr float BLEND_TO_LAND = 0.05f;
-constexpr float BLEND_TO_FLOURISH = 0.07f;
-
-constexpr float RUN_START_TIME = 0.33f;
-constexpr float RUN_STOP_TIME = 0.5f;
-constexpr float RUN_TURN_TIME = 0.43f;
+constexpr float BLEND_TO_ITEM = 0.11f;
+constexpr float BLEND_TO_DEATH = 0.10f;
+constexpr float BLEND_TO_ATTACK = 0.08f;
+constexpr float BLEND_TO_FALL = 0.22f;
+constexpr float BLEND_TO_LAND = 0.06f;
+constexpr float BRAKE_DUST_COOLDOWN = 0.35f;
 
 constexpr float MAGNET_RANGE = 4.5f;
 constexpr float MAGNET_COS = 0.25f;  // About 75 degrees to each side of the input.
@@ -92,12 +105,15 @@ constexpr float CAMERA_FOLLOW = 11.f;
 constexpr float CAMERA_STICK_SPEED = 2.8f;
 constexpr float CAMERA_MIN_PITCH = -1.05f;
 constexpr float CAMERA_MAX_PITCH = 0.6f;
+constexpr float DIALOGUE_STAND_DISTANCE = 1.95f;
+constexpr float DIALOGUE_WALK_SPEED = 3.2f;
+constexpr float DIALOGUE_REPOSITION_TIMEOUT = 0.9f;
 constexpr float DIALOGUE_CAMERA_FOLLOW = 7.5f;
-constexpr float DIALOGUE_FOCUS_HEIGHT = 1.44f;
-constexpr float DIALOGUE_SPRING_LENGTH = 1.6f;
+constexpr float DIALOGUE_FOCUS_HEIGHT = 1.38f;
+constexpr float DIALOGUE_SPRING_LENGTH = 2.05f;
 constexpr float DIALOGUE_FOV = 48.f;
-constexpr float DIALOGUE_SIDE_ANGLE = 0.55f; // ~32 deg off the player-NPC axis for clean 3/4 portrait framing.
-constexpr float DIALOGUE_PITCH = -0.05f;
+constexpr float DIALOGUE_SIDE_ANGLE = 0.72f; // ~41 deg off the player-NPC axis so neither character occludes the other.
+constexpr float DIALOGUE_PITCH = -0.06f;
 constexpr float DIALOGUE_EXIT_TIME = 0.45f;
 
 constexpr float HITSTOP_PER_DAMAGE = 0.0027f;
@@ -115,8 +131,16 @@ constexpr float WHIRL_START = 0.12f; // The third blow's overhead spin, before i
 constexpr int HEAVY_DAMAGE = 24; // From here on, a blow uses the heavy swing sound.
 
 constexpr float HURT_PUSH = 4.f;
-constexpr float RESPAWN_TIME = 3.f;
-constexpr float DEATH_FADE = 0.6f;
+constexpr float DEATH_FADE = 0.55f;
+constexpr float BLACKOUT_FADE_IN = 0.18f;
+constexpr float BLACKOUT_HOLD = 2.0f;
+constexpr float BLACKOUT_FADE_OUT = 0.45f;
+constexpr float CHAPEL_TELEPORT_FADE = 0.55f;
+constexpr int AVENUE_CHAPEL_ID = 0;
+constexpr int LLANO_CHAPEL_ID = 1;
+constexpr int BIT_LLANO_CHAPEL_UNLOCKED = 227;
+const char * const AVENUE_SCENE_PATH = "res://scenes/levels/avenue.tscn";
+const char * const LLANO_SCENE_PATH = "res://scenes/levels/llano.tscn";
 
 constexpr int COFFEE_HEAL = 45;
 constexpr float HALLACA_TIME = 20.f;
@@ -125,6 +149,9 @@ constexpr float PAPELON_TIME = 30.f;
 constexpr float PAPELON_BREATH = 1.5f;
 constexpr float HOLY_DAMAGE = 1.25f; // Against the "unholy" group: skeletons and the legends.
 constexpr float TOAST_TIME = 2.5f;
+constexpr float TOAST_IN_TIME = 0.18f;
+constexpr float TOAST_OUT_TIME = 0.35f;
+constexpr float TOAST_HOLD_TIME = TOAST_TIME - TOAST_IN_TIME - TOAST_OUT_TIME;
 
 constexpr float LOCK_SPEED = 2.2f; // Must match LOCK_SPEED in animate_protagonist.py.
 constexpr float LOCK_RANGE = 12.f;
@@ -196,6 +223,7 @@ void PlayerController::_enter_tree()
 {
   add_to_group("player");
   SaveFile::read(save);
+  CombatProfileFile::read(combat_profile);
 }
 
 void PlayerController::_ready()
@@ -237,6 +265,21 @@ void PlayerController::_ready()
   rage_material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
   rage_material->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
   rage_material->set_emission(RAGE_BURNING);
+
+  rage_aura = VfxHelper::create_sprite_particles(
+    VfxHelper::SpriteKind::FlameWisp,
+    Color(1.f, 0.24f, 0.12f, 0.82f),
+    Color(0.85f, 0.56f, 0.10f, 0.f),
+    24,
+    0.52f,
+    0.85f,
+    2.1f,
+    1.5f,
+    true,
+    0.55f);
+  rage_aura->set_position(Vector3(0.f, 0.75f, 0.f));
+  rage_aura->set_emitting(false);
+  add_child(rage_aura);
   // The mesh is skinned at the weapon bone's rest: undoing that rest places it in the bone's frame.
   Skeleton3D * skeleton = get_node<Skeleton3D>("Model/armature_male/Skeleton3D");
   machete_from_bone = skeleton->get_bone_global_rest(skeleton->find_bone("weapon")).affine_inverse() * machete->get_transform();
@@ -255,8 +298,20 @@ void PlayerController::_ready()
   toast_label = get_node<Label>("Hud/Toast");
   menu = get_node<GameMenu>("Hud/Menu");
   menu->bind(this);
+  tutorial = memnew(TutorialOverlay);
+  Node * hud = get_node<Node>("Hud");
+  hud->add_child(tutorial);
+  hud->move_child(tutorial, menu->get_index());
+  profile_overlay = memnew(CombatProfileOverlay);
+  hud->add_child(profile_overlay);
+  hud->move_child(profile_overlay, menu->get_index());
   dialogue = memnew(DialogueBox);
-  get_node<Node>("Hud")->add_child(dialogue);
+  CanvasLayer * dialogue_layer = memnew(CanvasLayer);
+  dialogue_layer->set_name("DialogueLayer");
+  dialogue_layer->set_layer(65); // Above cinematic letterbox layers (57-58), below level transitions (90).
+  add_child(dialogue_layer);
+  dialogue_layer->add_child(dialogue);
+  setup_death_ui();
   base_fov = camera->get_fov();
   base_spring_length = spring_arm->get_length();
 
@@ -294,6 +349,32 @@ void PlayerController::_ready()
   health.restore();
   place_at_saved_chapel();
   refresh_hud();
+  // Start zone BGM and ambience automatically based on the active level scene.
+  bool allow_core_tutorial = true;
+  if (Node * scene = get_tree()->get_current_scene())
+  {
+    const String scene_name = scene->get_name();
+    if (scene_name == "Llano" || scene_name == "CharactersPreview")
+      allow_core_tutorial = false;
+    if (scene_name == "Llano")
+    {
+      save.take_pickup(BIT_LLANO_CHAPEL_UNLOCKED);
+      MusicManager::stop_ambience(this, 1.0f);
+      if (!save.inflation_frozen(Zone::Plain))
+        MusicManager::play_zone(this, "res://audio/music/llano_bgm.ogg", -11.f, 1.8f);
+      else
+        MusicManager::stop_music(this, 0.8f);
+    }
+    else if (scene_name == "Avenue")
+    {
+      MusicManager::play_zone(this, "res://audio/music/avenue_bgm.ogg", -11.5f, 1.8f);
+      MusicManager::play_ambience(this, "res://audio/music/avenue_rain_ambience.ogg", -13.5f, 1.8f);
+    }
+  }
+  tutorial->bind(this, allow_core_tutorial);
+  if (profile_overlay != nullptr)
+    profile_overlay->bind(this);
+  flush_combat_profile(); // Ensure combat_profile.json exists on disk from the start of the session.
   // Deferred: the scene is still adding its children, and refuses a new one.
   callable_mp(this, &PlayerController::drop_lochas).call_deferred();
 }
@@ -303,11 +384,16 @@ void PlayerController::_unhandled_input(const Ref<InputEvent> & event)
   Input * input = Input::get_singleton();
   const bool captured = input->get_mouse_mode() == Input::MOUSE_MODE_CAPTURED;
 
-  if (dialogue != nullptr && dialogue->holds_input())
+  if (cutscene_active || teleporting_chapel || (dialogue != nullptr && dialogue->holds_input()))
+    return;
+
+  if (death_phase != DeathPhase::Alive)
     return;
 
   if (event->is_action_pressed("pause"))
   {
+    if (tutorial != nullptr)
+      tutorial->set_visible(false);
     menu->open(MenuScreen::Pause);
     return;
   }
@@ -324,6 +410,8 @@ void PlayerController::_unhandled_input(const Ref<InputEvent> & event)
   dialogue_exit_blend = 0.f;
   camera_yaw -= motion->get_relative().x * sensitivity;
   camera_pitch -= motion->get_relative().y * sensitivity;
+  if (tutorial != nullptr)
+    tutorial->notify_look(motion->get_relative().length() * sensitivity);
 }
 
 void PlayerController::_process(double delta)
@@ -338,9 +426,46 @@ void PlayerController::_physics_process(double delta_time)
   Input * input = Input::get_singleton();
 
   // The world keeps going behind a menu or dialogue, as in the souls games; only the player stops.
-  const bool free_hands = !menu->holds_input() && !dialogue->holds_input();
+  const bool cutscene_holding = cutscene_active || teleporting_chapel || death_phase != DeathPhase::Alive ||
+                                Engine::get_singleton()->get_physics_frames() <= cutscene_closed_frame + 1;
+  const bool free_hands = !menu->holds_input() && !dialogue->holds_input() && !cutscene_holding;
+  if (nearby_npc != nullptr && nearby_chapel != nullptr)
+    refresh_prompt();
+
   const Vector2 stick = free_hands ? input->get_vector(move_left, move_right, move_forward, move_back) : Vector2();
-  const Vector3 wish = Vector3(stick.x, 0, stick.y).rotated(UP, camera_yaw);
+  Vector3 wish = Vector3(stick.x, 0, stick.y).rotated(UP, camera_yaw);
+  bool dialogue_stepping = false;
+  if (dialogue_npc != nullptr)
+  {
+    if (dialogue_repositioning)
+    {
+      const Vector3 player_pos = get_global_position();
+      const Vector3 to_target = (dialogue_stand_target - player_pos).slide(UP);
+      const float dist = to_target.length();
+      dialogue_reposition_timer -= delta;
+      if (dist <= 0.08f || dialogue_reposition_timer <= 0.f)
+      {
+        dialogue_repositioning = false;
+        target_yaw = yaw_towards(dialogue_npc);
+      }
+      else
+      {
+        Vector3 dir = to_target / dist;
+        // If walking past the NPC from behind, step laterally around their capsule.
+        const Vector3 to_npc = (dialogue_npc->get_global_position() - player_pos).slide(UP);
+        if (to_npc.length() < 1.15f && to_npc.dot(dir) > 0.25f)
+        {
+          Vector3 side = UP.cross(dir);
+          if (side.length_squared() > 0.001f)
+            dir = (dir + side.normalized() * 0.9f).normalized();
+        }
+        wish = dir;
+        dialogue_stepping = true;
+      }
+    }
+    else
+      target_yaw = yaw_towards(dialogue_npc);
+  }
   const bool wants_to_move = wish.length_squared() > 0.01f;
 
   // A short grace period, so a small step down does not count as falling.
@@ -361,11 +486,13 @@ void PlayerController::_physics_process(double delta_time)
     read_item_input();
   }
 
-  update_lock(delta);
+  if (!cutscene_active)
+    update_lock(delta);
   turns.update(delta);
   update_progress(delta);
   update_coat(delta);
   update_rage(delta);
+  update_combat_profile(delta);
 
   // A higher attack rate runs the swing's own clock faster, so its timing keeps the same shape.
   const bool swinging = actions.stepping_attack() || actions.current() == PlayerAction::AirAttack;
@@ -391,15 +518,15 @@ void PlayerController::_physics_process(double delta_time)
     candle->set_visible(false);
   }
   const bool stunned = action == PlayerAction::Hurt || action == PlayerAction::Dead;
+  if (tutorial != nullptr && free_hands && !stunned)
+  {
+    if (wants_to_move)
+      tutorial->notify_move(delta);
+    if (actions.sprinting() && wants_to_move)
+      tutorial->notify_sprint(delta);
+  }
   const CombatTarget * locked = locked_target();
   const bool strafing = locked != nullptr && !actions.sprinting();
-
-  if (action == PlayerAction::Dead)
-  {
-    respawn_time -= delta;
-    if (respawn_time <= 0.f)
-      respawn();
-  }
 
   if (landed)
     step_sound->play();
@@ -430,13 +557,16 @@ void PlayerController::_physics_process(double delta_time)
   else
   {
     const float scale = save.stats().speed_scale();
-    const float top_speed = actions.sprinting() ? SPRINT_SPEED * scale : (strafing ? LOCK_SPEED : run_speed * scale);
+    const float top_speed = dialogue_stepping ? DIALOGUE_WALK_SPEED
+                                              : (actions.sprinting() ? SPRINT_SPEED * scale : (strafing ? LOCK_SPEED : run_speed * scale));
     if (air_time < COYOTE_TIME && action != PlayerAction::Jump)
       velocity = velocity.move_toward(wish * top_speed, (wants_to_move ? ACCELERATION : DECELERATION) * delta);
     else
       // Keeps a sprint's momentum through the jump instead of braking to run speed.
       velocity = velocity.move_toward(wish * MAX(velocity.length(), run_speed), AIR_CONTROL * delta);
-    if (wants_to_move && action != PlayerAction::AirAttack)
+    if (dialogue_stepping)
+      target_yaw = yaw_towards(dialogue_npc);
+    else if (wants_to_move && action != PlayerAction::AirAttack)
       target_yaw = Math::atan2(wish.x, wish.z);
     if (strafing && action != PlayerAction::AirAttack)
       target_yaw = yaw_towards(locked);
@@ -478,6 +608,10 @@ void PlayerController::start_action(const Vector3 & wish)
       motion_track = dodge_root_track;
       kick_dust(get_global_position());
       roll_sound->play();
+      combat_profile.record_dodge();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_dodge();
       break;
     case PlayerAction::Attack:
     case PlayerAction::Attack2:
@@ -486,31 +620,50 @@ void PlayerController::start_action(const Vector3 & wish)
       motion_animation = attack_animation[actions.combo_step()];
       motion_track = attack_root_track[actions.combo_step()];
       bend_towards_target(wish);
+      if (actions.current() == PlayerAction::Attack3)
+        combat_profile.record_combo_finisher();
+      else
+        combat_profile.record_light_attack();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_light_attack();
       break;
     case PlayerAction::RollAttack:
       play(attack_roll_clip, BLEND_TO_ATTACK);
       motion_animation = roll_attack_animation;
       motion_track = roll_attack_root_track;
       bend_towards_target(wish);
+      combat_profile.record_roll_attack();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_light_attack();
       break;
     case PlayerAction::RunAttack:
       play(attack_run_clip, BLEND_TO_ATTACK);
       motion_animation = run_attack_animation;
       motion_track = run_attack_root_track;
       bend_towards_target(wish);
+      combat_profile.record_run_attack();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_light_attack();
       break;
     case PlayerAction::HeavyAttack:
       play(attack_heavy_clip, BLEND_TO_ATTACK);
       motion_animation = heavy_attack_animation;
       motion_track = heavy_attack_root_track;
       bend_towards_target(wish);
+      combat_profile.record_heavy_attack();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_heavy_attack();
       break;
     case PlayerAction::UseItem:
       item_in_use = save.quick_slots().current();
       if (item_in_use == ItemCatalog::FIRE_GREASE || item_in_use == ItemCatalog::ICE_GREASE || item_in_use == ItemCatalog::HOLY_WATER)
-        play(grease_clip, BLEND_TO_DODGE);
+        play(grease_clip, BLEND_TO_ITEM);
       else
-        play(item_in_use == ItemCatalog::CANDLE ? use_candle_clip : drink_clip, BLEND_TO_DODGE);
+        play(item_in_use == ItemCatalog::CANDLE ? use_candle_clip : drink_clip, BLEND_TO_ITEM);
       cup->set_visible(item_in_use == ItemCatalog::COFFEE);
       candle->set_visible(item_in_use == ItemCatalog::CANDLE);
       save.inventory().remove(item_in_use);
@@ -520,14 +673,26 @@ void PlayerController::start_action(const Vector3 & wish)
       play(throw_clip, BLEND_TO_ATTACK);
       if (locked_target() != nullptr)
         target_yaw = yaw_towards(locked_target());
+      combat_profile.record_machete_throw();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_thrown_machete();
       break;
     case PlayerAction::Jump:
       vertical_speed = JUMP_SPEED;
       air_time = COYOTE_TIME;
       play(jump_clip, BLEND_TO_DODGE);
+      combat_profile.record_jump();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_jump();
       break;
     default:
       play(attack_air_clip, BLEND_TO_ATTACK);
+      combat_profile.record_air_attack();
+      profile_dirty = true;
+      if (tutorial != nullptr)
+        tutorial->notify_light_attack();
       break;
   }
 
@@ -583,8 +748,21 @@ void PlayerController::hit_targets()
     if (target != nullptr)
     {
       const int damage = blow_on(target, blow);
-      target->take_hit(damage, get_global_position(), hitbox->get_collision_point(i));
+      const Vector3 hit_point = hitbox->get_collision_point(i);
+      target->take_hit(damage, get_global_position(), hit_point);
       coat_target(target);
+      if (coat.active() || rage.active())
+      {
+        const Color c0 = weapon_vfx_color();
+        const bool is_fire = (coat.active() && coat.kind() == Status::Burn) || rage.active();
+        const Vector3 away = (hit_point - get_global_position()).normalized();
+        VfxHelper::spawn_hit_impact(this, hit_point, away, c0, 1.35f, is_fire);
+        if (coat.active() && coat.kind() == Status::Chill)
+          VfxHelper::spawn_sprite_burst(this, hit_point, VfxHelper::SpriteKind::SparkBolt, c0, Color(0.25f, 0.58f, 0.95f, 0.f), 12, 5.0f, 0.42f, 0.42f, -1.5f, true);
+        else if (coat.active() && coat.kind() == Status::Holy)
+          VfxHelper::spawn_sprite_burst(this, hit_point, VfxHelper::SpriteKind::FlareStar, c0, Color(1.f, 0.82f, 0.32f, 0.f), 10, 3.8f, 0.44f, 0.45f, 0.8f, true);
+        VfxHelper::spawn_flash_light(this, hit_point, c0, 3.2f, 6.2f, 0.2f);
+      }
       dealt(damage);
       feel_hit(damage);
       hit_sound->play();
@@ -597,17 +775,51 @@ void PlayerController::hit_targets()
 void PlayerController::update_weapon_effects(float delta)
 {
   const PlayerAction action = actions.current();
+  const Color wcol = weapon_vfx_color();
   const Transform3D blade = hitbox->get_global_transform();
   const Vector3 tip = blade.xform(Vector3(0, BLADE_HALF, 0));
   const bool whirling = action == PlayerAction::Attack3 && actions.elapsed() >= WHIRL_START &&
                         actions.elapsed() < PlayerActions::timing(action).hit_end;
   if (whirling || actions.hitting())
+  {
+    trail->set_tint(wcol);
     trail->add_sample(blade.origin, tip);
+  }
 
   const ActionTiming & timing = PlayerActions::timing(action);
   const float time = actions.elapsed();
   if (time >= timing.hit_start && time - delta < timing.hit_start && timing.hit_end > timing.hit_start)
+  {
     (timing.damage >= HEAVY_DAMAGE ? heavy_swing_sound : swing_sound)->play();
+    const Vector3 fwd = MODEL_FORWARD.rotated(UP, facing_yaw);
+    const Vector3 swing_pos = get_global_position() + Vector3(0.f, 1.08f, 0.f) + fwd * 0.62f;
+    switch (action)
+    {
+      case PlayerAction::Attack:
+        VfxHelper::spawn_slash_arc(this, swing_pos, facing_yaw, 0.34f, 1.32f, wcol, VfxHelper::SlashStyle::Blade, 0.22f, false);
+        break;
+      case PlayerAction::Attack2:
+        VfxHelper::spawn_slash_arc(this, swing_pos, facing_yaw, -0.34f, 1.36f, wcol, VfxHelper::SlashStyle::Blade, 0.22f, true);
+        break;
+      case PlayerAction::Attack3:
+        VfxHelper::spawn_slash_arc(this, swing_pos, facing_yaw, 0.08f, 1.68f, wcol, VfxHelper::SlashStyle::HeavyBlade, 0.28f, false);
+        break;
+      case PlayerAction::HeavyAttack:
+        VfxHelper::spawn_slash_arc(this, swing_pos + fwd * 0.15f, facing_yaw, 0.18f, 1.85f, wcol, VfxHelper::SlashStyle::HeavyBlade, 0.30f, false);
+        break;
+      case PlayerAction::RunAttack:
+        VfxHelper::spawn_slash_arc(this, swing_pos, facing_yaw, 0.f, 1.55f, wcol, VfxHelper::SlashStyle::LungePierce, 0.24f, false);
+        break;
+      case PlayerAction::RollAttack:
+        VfxHelper::spawn_slash_arc(this, swing_pos - Vector3(0.f, 0.18f, 0.f), facing_yaw, -0.14f, 1.44f, wcol, VfxHelper::SlashStyle::Blade, 0.22f, true);
+        break;
+      case PlayerAction::AirAttack:
+        VfxHelper::spawn_slash_arc(this, swing_pos, facing_yaw, 1.15f, 1.62f, wcol, VfxHelper::SlashStyle::HeavyBlade, 0.26f, false);
+        break;
+      default:
+        break;
+    }
+  }
   if (action == PlayerAction::Attack3 && time >= WHIRL_START && time - delta < WHIRL_START)
     heavy_swing_sound->play();
 
@@ -619,8 +831,10 @@ void PlayerController::update_weapon_effects(float delta)
     roll_land_sound->play();
     return;
   }
-  kick_dust(Vector3(tip.x, get_global_position().y, tip.z));
+  const Vector3 slam_at(tip.x, get_global_position().y, tip.z);
+  kick_dust(slam_at);
   slam_sound->play();
+  VfxHelper::spawn_ground_slam(this, slam_at, wcol, Color(0.56f, 0.50f, 0.44f, 0.70f), 3.3f, 0.40f);
   camera_shake = MIN(camera_shake + SLAM_SHAKE, 1.f);
   camera_kick = 1.f;
 }
@@ -629,6 +843,18 @@ void PlayerController::kick_dust(const Vector3 & where)
 {
   dust->set_global_position(where);
   dust->restart();
+  VfxHelper::spawn_sprite_burst(
+    this,
+    where + Vector3(0.f, 0.12f, 0.f),
+    VfxHelper::SpriteKind::SmokePuff,
+    Color(0.64f, 0.58f, 0.50f, 0.52f),
+    Color(0.32f, 0.28f, 0.25f, 0.f),
+    8,
+    2.2f,
+    0.46f,
+    0.55f,
+    -0.8f,
+    false);
 }
 
 void PlayerController::feel_hit(int damage)
@@ -647,7 +873,7 @@ void PlayerController::end_hitstop()
 
 void PlayerController::take_hit(int raw_damage, const Vector3 & attacker)
 {
-  if (actions.invulnerable())
+  if (actions.invulnerable() || cutscene_active)
     return;
   const int damage = Math::round(raw_damage * rage.damage_taken_scale());
   if (save.has_skill(MacheteSkill::RAGE))
@@ -661,19 +887,34 @@ void PlayerController::take_hit(int raw_damage, const Vector3 & attacker)
   animator->set_speed_scale(1.f);
   feel_hit(damage);
   hit_sound->play();
+  MusicManager::play_sfx(this, "res://audio/sfx/player_hurt.ogg", -4.f, 0.92f, 1.08f);
+  const Vector3 hit_center = get_global_position() + Vector3(0.f, 1.1f, 0.f);
+  VfxHelper::spawn_hit_impact(this, hit_center, away, Color(0.95f, 0.14f, 0.16f, 0.96f), 1.25f, false);
+  VfxHelper::spawn_sprite_burst(this, hit_center, VfxHelper::SpriteKind::SmokeWisp, Color(0.75f, 0.10f, 0.12f, 0.72f), Color(0.24f, 0.03f, 0.04f, 0.f), 12, 3.8f, 0.46f, 0.46f, -3.5f, false);
+  VfxHelper::spawn_flash_light(this, hit_center, Color(0.95f, 0.18f, 0.16f), 2.4f, 4.8f, 0.18f);
 
   health.damage(damage);
+  combat_profile.record_hit_taken(damage);
+  profile_dirty = true;
   if (health.dead())
   {
+    combat_profile.record_death();
+    flush_combat_profile();
+    MusicManager::play_sfx(this, "res://audio/sfx/player_death.ogg", -2.5f, 0.98f, 1.02f);
     actions.die();
     release_lock();
-    respawn_time = RESPAWN_TIME;
+    death_phase = DeathPhase::WaitingRevive;
+    death_timer = 0.f;
+    if (tutorial != nullptr)
+      tutorial->set_visible(false);
+    Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_VISIBLE);
     coat.clear();
     rage.reset();
     feast_time = 0.f;
     sweet_time = 0.f;
     drop_thrown_machete();
-    play(death_clip, BLEND_TO_DODGE);
+    current_clip = StringName();
+    play(death_clip, BLEND_TO_DEATH);
     clear_dropped_lochas();
     const Vector3 where = get_global_position();
     save.die(where.x, where.y, where.z);
@@ -682,13 +923,117 @@ void PlayerController::take_hit(int raw_damage, const Vector3 & attacker)
     return;
   }
   actions.hurt();
+  current_clip = StringName();
   play(hurt_clip, BLEND_TO_DODGE);
+}
+
+void PlayerController::setup_death_ui()
+{
+  Node * hud = get_node<Node>("Hud");
+  Ref<Theme> street_theme = ResourceLoader::get_singleton()->load("res://ui/street_theme.tres");
+
+  if (death_screen != nullptr)
+  {
+    death_screen->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+    if (Control * title = death_screen->get_node_or_null("Text") != nullptr ? death_screen->get_node<Control>("Text") : nullptr)
+      title->set_offset(SIDE_BOTTOM, -88.f);
+
+    revive_button = memnew(Control);
+    revive_button->set_name("ReviveButton");
+    revive_button->set_anchors_preset(Control::PRESET_CENTER);
+    revive_button->set_offset(SIDE_LEFT, -185.f);
+    revive_button->set_offset(SIDE_RIGHT, 185.f);
+    revive_button->set_offset(SIDE_TOP, 52.f);
+    revive_button->set_offset(SIDE_BOTTOM, 108.f);
+    revive_button->set_pivot_offset(Vector2(185.f, 28.f));
+    revive_button->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+    revive_button->set_default_cursor_shape(Control::CURSOR_POINTING_HAND);
+    revive_button->connect("gui_input", callable_mp(this, &PlayerController::on_revive_gui_input));
+    revive_button->connect("mouse_entered", callable_mp(this, &PlayerController::on_revive_hover).bind(true));
+    revive_button->connect("mouse_exited", callable_mp(this, &PlayerController::on_revive_hover).bind(false));
+    death_screen->add_child(revive_button);
+
+    FacetPlate * plate = memnew(FacetPlate);
+    plate->set_name("Plate");
+    plate->set_anchors_preset(Control::PRESET_FULL_RECT);
+    plate->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+    plate->set_style(FacetPlate::STYLE_STRIP);
+    plate->set_self_modulate(Color(0.58f, 0.24f, 0.22f, 0.94f));
+    revive_button->add_child(plate);
+
+    Label * label = memnew(Label);
+    label->set_anchors_preset(Control::PRESET_FULL_RECT);
+    label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+    if (street_theme.is_valid())
+      label->set_theme(street_theme);
+    label->set_theme_type_variation("SignLabel");
+    label->add_theme_font_size_override("font_size", 24);
+    label->add_theme_color_override("font_color", UiPalette::PLASTER);
+    label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
+    label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+    label->set_text(String::utf8("Revivir en la última capilla"));
+    revive_button->add_child(label);
+  }
+
+  ColorRect * blackout = memnew(ColorRect);
+  blackout->set_name("RespawnBlackout");
+  blackout->set_anchors_preset(Control::PRESET_FULL_RECT);
+  blackout->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+  blackout->set_color(Color(0.f, 0.f, 0.f, 0.f));
+  blackout->set_visible(false);
+  hud->add_child(blackout);
+  respawn_blackout = blackout;
+}
+
+void PlayerController::on_revive_gui_input(const Ref<InputEvent> & event)
+{
+  const InputEventMouseButton * click = Object::cast_to<InputEventMouseButton>(*event);
+  if (click != nullptr && click->is_pressed() && click->get_button_index() == MOUSE_BUTTON_LEFT)
+  {
+    begin_revive();
+    get_viewport()->set_input_as_handled();
+  }
+}
+
+void PlayerController::on_revive_hover(bool hovering)
+{
+  if (revive_button == nullptr || death_phase != DeathPhase::WaitingRevive)
+    return;
+  const float scale = hovering ? 1.045f : 1.f;
+  revive_button->create_tween()->tween_property(revive_button, "scale", Vector2(scale, scale), 0.12f)
+    ->set_trans(Tween::TRANS_BACK)->set_ease(Tween::EASE_OUT);
+  if (CanvasItem * plate = revive_button->get_node_or_null("Plate") != nullptr ? revive_button->get_node<CanvasItem>("Plate") : nullptr)
+    plate->set_self_modulate(hovering ? Color(0.84f, 0.30f, 0.25f, 1.f) : Color(0.58f, 0.24f, 0.22f, 0.94f));
+  if (hovering)
+    UiSounds::play(this, "Move");
+}
+
+void PlayerController::begin_revive()
+{
+  if (death_phase != DeathPhase::WaitingRevive || death_timer < DEATH_FADE)
+    return;
+  UiSounds::play(this, "Accept");
+  death_phase = DeathPhase::Blackout;
+  death_timer = 0.f;
+  Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_CAPTURED);
+  if (respawn_blackout != nullptr)
+  {
+    respawn_blackout->set_visible(true);
+    Object::cast_to<ColorRect>(respawn_blackout)->set_color(Color(0.f, 0.f, 0.f, 0.f));
+  }
 }
 
 void PlayerController::respawn()
 {
   set_global_position(spawn_point);
   set_velocity(Vector3());
+  camera_focus = spawn_point + UP * CAMERA_HEIGHT;
+  if (camera_pivot != nullptr)
+  {
+    camera_pivot->set_global_position(camera_focus);
+    camera_pivot->reset_physics_interpolation();
+  }
+  reset_physics_interpolation();
   health.restore();
   actions.revive();
   ++respawns;
@@ -718,13 +1063,27 @@ void PlayerController::pick_up(const String & item_key, int amount, int pickup_i
   save.take_pickup(pickup_id);
   SaveFile::write(save);
   refresh_hud();
+  MusicManager::play_sfx(this, "res://audio/sfx/loot_pickup.ogg", -4.5f, 0.96f, 1.06f);
+  VfxHelper::spawn_burst(this, get_global_position() + Vector3(0.f, 0.9f, 0.f), Color(1.f, 0.9f, 0.48f, 0.95f), Color(1.f, 0.72f, 0.2f, 0.f), 18, 3.2f, 0.07f, 0.55f, 1.2f, true);
   const String name = String::utf8(ItemCatalog::instance()[item].name);
   show_toast(kept > 0 ? vformat("%s  x%d", name, kept) : vformat(String::utf8("%s al máximo"), name));
 }
 
+bool PlayerController::prefer_npc_over_chapel() const
+{
+  if (nearby_npc == nullptr)
+    return false;
+  if (nearby_chapel == nullptr)
+    return true;
+  const Vector3 pos = get_global_position();
+  const float npc_dist = (nearby_npc->get_global_position() - pos).slide(UP).length_squared();
+  const float chapel_dist = (nearby_chapel->respawn_point() - pos).slide(UP).length_squared();
+  return npc_dist < chapel_dist;
+}
+
 void PlayerController::refresh_prompt()
 {
-  if (nearby_npc != nullptr)
+  if (prefer_npc_over_chapel())
     prompt_label->set_text(nearby_npc->get_prompt_text());
   else if (nearby_chapel != nullptr)
     prompt_label->set_text("E  Capilla");
@@ -732,6 +1091,8 @@ void PlayerController::refresh_prompt()
     prompt_label->set_text("E  Bachaquero");
   else if (nearby_gate != nullptr)
     prompt_label->set_text(nearby_gate->openable_by(this) ? String::utf8("E  Abrir portón") : String::utf8("Cerrado por el otro lado"));
+  else if (nearby_transition != nullptr)
+    prompt_label->set_text(nearby_transition->get_prompt_text());
   else
     prompt_label->set_text("");
 }
@@ -739,6 +1100,8 @@ void PlayerController::refresh_prompt()
 void PlayerController::set_nearby_chapel(Chapel * chapel)
 {
   nearby_chapel = chapel;
+  if (chapel != nullptr && chapel->get_chapel_id() == LLANO_CHAPEL_ID)
+    save.take_pickup(BIT_LLANO_CHAPEL_UNLOCKED);
   refresh_prompt();
 }
 
@@ -760,6 +1123,77 @@ void PlayerController::set_nearby_gate(ShortcutGate * gate)
   refresh_prompt();
 }
 
+void PlayerController::set_nearby_transition(LevelTransition * transition)
+{
+  nearby_transition = transition;
+  refresh_prompt();
+}
+
+void PlayerController::save_progress()
+{
+  SaveFile::write(save);
+  flush_combat_profile();
+}
+
+void PlayerController::flush_combat_profile()
+{
+  CombatProfileFile::write(combat_profile, String::utf8(save.player_name().c_str()));
+  profile_dirty = false;
+  profile_flush_timer = 0.f;
+}
+
+bool PlayerController::reload_combat_profile()
+{
+  if (!CombatProfileFile::reload_live_json(combat_profile))
+    return false;
+  flush_combat_profile(); // Re-write recomputed analysis & adaptive bonuses back to JSON.
+  return true;
+}
+
+void PlayerController::update_combat_profile(float delta)
+{
+  if (!health.dead() && !cutscene_active)
+  {
+    profile_sample_timer += delta;
+    if (profile_sample_timer >= 0.45f)
+    {
+      profile_sample_timer = 0.f;
+      const CombatTarget * locked = locked_target();
+      float nearest = 18.f;
+      if (locked != nullptr && !locked->is_down())
+      {
+        nearest = (locked->get_global_position() - get_global_position()).slide(UP).length();
+      }
+      else if (get_tree() != nullptr)
+      {
+        const TypedArray<Node> targets = get_tree()->get_nodes_in_group("targets");
+        const Vector3 here = get_global_position();
+        for (int i = 0; i < targets.size(); ++i)
+        {
+          const CombatTarget * target = Object::cast_to<CombatTarget>(targets[i]);
+          if (target == nullptr || target->is_down())
+            continue;
+          const float d = (target->get_global_position() - here).slide(UP).length();
+          if (d < nearest)
+            nearest = d;
+        }
+      }
+      if (nearest < 18.f)
+      {
+        combat_profile.record_combat_distance(nearest);
+        profile_dirty = true;
+      }
+    }
+  }
+
+  if (profile_dirty)
+  {
+    profile_flush_timer += delta;
+    if (profile_flush_timer >= 2.5f)
+      flush_combat_profile();
+  }
+}
+
 void PlayerController::begin_dialogue_camera(Node3D * npc)
 {
   release_lock();
@@ -768,8 +1202,21 @@ void PlayerController::begin_dialogue_camera(Node3D * npc)
   saved_camera_yaw = camera_yaw;
   saved_camera_pitch = camera_pitch;
   dialogue_exit_blend = 0.f;
+  dialogue_repositioning = false;
   if (npc != nullptr)
+  {
     target_yaw = yaw_towards(npc);
+    const Vector3 npc_pos = npc->get_global_position();
+    Vector3 npc_fwd = npc->get_global_basis().get_column(2).slide(UP);
+    if (npc_fwd.length_squared() < 0.001f)
+      npc_fwd = (get_global_position() - npc_pos).slide(UP);
+    if (npc_fwd.length_squared() > 0.001f)
+    {
+      dialogue_stand_target = npc_pos + npc_fwd.normalized() * DIALOGUE_STAND_DISTANCE;
+      dialogue_repositioning = true;
+      dialogue_reposition_timer = DIALOGUE_REPOSITION_TIMEOUT;
+    }
+  }
 }
 
 void PlayerController::end_dialogue_camera()
@@ -777,6 +1224,7 @@ void PlayerController::end_dialogue_camera()
   if (dialogue_npc != nullptr)
     dialogue_exit_blend = DIALOGUE_EXIT_TIME;
   dialogue_npc = nullptr;
+  dialogue_repositioning = false;
 }
 
 void PlayerController::talk_to_npc()
@@ -955,7 +1403,68 @@ void PlayerController::rest()
   actions.revive();
   ++respawns;
   SaveFile::write(save);
+  flush_combat_profile();
   refresh_hud();
+  MusicManager::play_sfx(this, "res://audio/sfx/chapel_rest.ogg", -3.f, 0.98f, 1.02f);
+  const Vector3 here = get_global_position();
+  VfxHelper::spawn_spectral_pillar(this, here, Color(1.f, 0.92f, 0.56f, 0.92f), Color(0.96f, 0.68f, 0.24f, 0.78f), 1.45f, 6.2f, 1.35f, false);
+  VfxHelper::spawn_sprite_burst(this, here + Vector3(0.f, 0.4f, 0.f), VfxHelper::SpriteKind::SoftGlow, Color(1.f, 0.92f, 0.55f, 0.95f), Color(1.f, 0.68f, 0.22f, 0.f), 28, 2.8f, 0.36f, 1.2f, 1.3f, true, true, 1.1f);
+}
+
+bool PlayerController::has_chapel_teleport() const
+{
+  if (nearby_chapel == nullptr)
+    return false;
+  const int id = nearby_chapel->get_chapel_id();
+  if (id == LLANO_CHAPEL_ID)
+    return true;
+  return id == AVENUE_CHAPEL_ID && save.pickup_taken(BIT_LLANO_CHAPEL_UNLOCKED);
+}
+
+String PlayerController::chapel_teleport_label() const
+{
+  if (nearby_chapel != nullptr && nearby_chapel->get_chapel_id() == LLANO_CHAPEL_ID)
+    return String::utf8("Volver a la capilla anterior");
+  return String::utf8("Viajar a la capilla de El Llano");
+}
+
+void PlayerController::teleport_from_chapel()
+{
+  if (teleporting_chapel || !has_chapel_teleport())
+    return;
+  teleporting_chapel = true;
+
+  const bool from_llano = nearby_chapel->get_chapel_id() == LLANO_CHAPEL_ID;
+  const int target_chapel = from_llano ? AVENUE_CHAPEL_ID : LLANO_CHAPEL_ID;
+  const String target_scene = from_llano ? AVENUE_SCENE_PATH : LLANO_SCENE_PATH;
+
+  save.take_pickup(BIT_LLANO_CHAPEL_UNLOCKED);
+  save.set_chapel(target_chapel);
+  SaveFile::write(save);
+  flush_combat_profile();
+
+  get_tree()->set_pause(false);
+  Engine::get_singleton()->set_time_scale(1.0);
+  Input::get_singleton()->set_default_cursor_shape(Input::CURSOR_ARROW);
+  Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_CAPTURED);
+  MusicManager::play_sfx(this, "res://audio/sfx/chapel_rest.ogg", -3.f, 1.05f, 1.12f);
+
+  if (respawn_blackout != nullptr)
+  {
+    ColorRect * blackout = Object::cast_to<ColorRect>(respawn_blackout);
+    blackout->set_visible(true);
+    blackout->set_color(Color(0.f, 0.f, 0.f, 0.f));
+    Ref<Tween> tween = create_tween();
+    tween->tween_property(blackout, NodePath("color:a"), 1.f, CHAPEL_TELEPORT_FADE);
+    tween->tween_callback(callable_mp(this, &PlayerController::finish_chapel_teleport).bind(target_scene));
+  }
+  else
+    finish_chapel_teleport(target_scene);
+}
+
+void PlayerController::finish_chapel_teleport(const String & target_scene)
+{
+  get_tree()->call_deferred("change_scene_to_file", target_scene);
 }
 
 void PlayerController::recover_lochas()
@@ -964,7 +1473,11 @@ void PlayerController::recover_lochas()
   const int recovered = save.recover();
   SaveFile::write(save);
   refresh_hud();
+  MusicManager::play_sfx(this, "res://audio/sfx/loot_pickup.ogg", -3.5f, 0.94f, 1.02f);
+  VfxHelper::spawn_burst(this, get_global_position() + Vector3(0.f, 0.8f, 0.f), Color(1.f, 0.88f, 0.42f, 0.95f), Color(1.f, 0.62f, 0.15f, 0.f), 26, 3.8f, 0.08f, 0.7f, 1.4f, true);
   show_toast(vformat("%d lochas recuperadas", recovered));
+  if (tutorial != nullptr)
+    tutorial->notify_recovered_lochas();
 }
 
 bool PlayerController::raise_stat(Stat stat)
@@ -986,6 +1499,74 @@ void PlayerController::freeze_inflation(Zone zone)
 {
   save.freeze_inflation(zone);
   SaveFile::write(save);
+}
+
+void PlayerController::set_cutscene_active(bool active)
+{
+  if (cutscene_active == active)
+    return;
+  cutscene_active = active;
+  if (active)
+  {
+    release_lock();
+    drop_thrown_machete();
+    set_velocity(Vector3());
+    end_hitstop();
+    camera_shake = 0.f;
+    camera_kick = 0.f;
+    land_time = 0.f;
+    flourish_time = 0.f;
+    lean = 0.f;
+    tilt = 0.f;
+    if (cup != nullptr)
+      cup->set_visible(false);
+    if (candle != nullptr)
+      candle->set_visible(false);
+    if (!health.dead())
+    {
+      actions.cancel();
+      if (animator != nullptr)
+      {
+        animator->set_speed_scale(1.f);
+        play(idle_clip, BLEND_TO_IDLE);
+      }
+    }
+  }
+  else
+  {
+    cutscene_closed_frame = Engine::get_singleton()->get_physics_frames();
+    if (camera != nullptr)
+      camera->make_current();
+    Input::get_singleton()->set_mouse_mode(Input::MOUSE_MODE_CAPTURED);
+    refresh_hud();
+  }
+}
+
+void PlayerController::face_towards(const Vector3 & world_point)
+{
+  const Vector3 offset = (world_point - get_global_position()).slide(UP);
+  if (offset.length_squared() > 0.001f)
+    target_yaw = Math::atan2(offset.x, offset.z);
+}
+
+void PlayerController::align_camera_towards(const Vector3 & world_point)
+{
+  const Vector3 offset = (world_point - get_global_position()).slide(UP);
+  if (offset.length_squared() > 0.001f)
+    camera_yaw = Math::atan2(-offset.x, -offset.z);
+  camera_pitch = -0.18f;
+  camera_focus = get_global_position() + UP * CAMERA_HEIGHT;
+  dialogue_exit_blend = 0.f;
+  if (camera_pivot != nullptr)
+  {
+    camera_pivot->set_global_position(camera_focus);
+    camera_pivot->set_rotation(Vector3(camera_pitch, camera_yaw, 0.f));
+    camera_pivot->reset_physics_interpolation();
+  }
+  if (spring_arm != nullptr)
+    spring_arm->set_length(base_spring_length);
+  if (camera != nullptr)
+    camera->set_fov(base_fov);
 }
 
 void PlayerController::apply_stats()
@@ -1037,24 +1618,44 @@ void PlayerController::read_item_input()
   {
     save.quick_slots().next(save.inventory());
     refresh_hud();
+    if (tutorial != nullptr)
+      tutorial->notify_next_item();
   }
   if (input->is_action_just_pressed(throw_input) && save.has_skill(MacheteSkill::THROW) && !actions.weapon_away())
     actions.press(PlayerAction::Throw);
   if (input->is_action_just_pressed(rage_input) && save.has_skill(MacheteSkill::RAGE) && alive && rage.activate())
   {
+    combat_profile.record_rage_activation();
+    profile_dirty = true;
     show_toast(String::utf8("¡Arrechera!"));
     camera_shake = MIN(camera_shake + RAGE_SHAKE, 1.f);
     camera_kick = 1.f;
     slam_sound->play();
+    MusicManager::play_sfx(this, "res://audio/sfx/rage_activate.ogg", -2.f, 0.98f, 1.03f);
+    const Vector3 here = get_global_position();
+    VfxHelper::spawn_spectral_pillar(this, here, Color(1.f, 0.36f, 0.14f, 0.96f), Color(0.96f, 0.10f, 0.08f, 0.86f), 1.45f, 5.8f, 1.15f, true);
+    VfxHelper::spawn_sonic_rings(this, here, Color(1.f, 0.26f, 0.12f, 0.92f), 5.4f, 2, 0.56f);
+    if (tutorial != nullptr)
+      tutorial->notify_rage_activated();
   }
   if (input->is_action_just_pressed(inventory_input))
+  {
     menu->open(MenuScreen::Inventory);
+    if (tutorial != nullptr)
+      tutorial->notify_inventory_opened();
+  }
+  if (input->is_action_just_pressed(interact_input) && tutorial != nullptr && alive)
+    tutorial->notify_interact();
   if (input->is_action_just_pressed(interact_input) && prompt_label->get_text().begins_with("E  "))
     prompt_label->press();
-  if (input->is_action_just_pressed(interact_input) && nearby_npc != nullptr && alive)
+  if (input->is_action_just_pressed(interact_input) && prefer_npc_over_chapel() && alive)
     talk_to_npc();
   else if (input->is_action_just_pressed(interact_input) && nearby_chapel != nullptr && alive)
+  {
     menu->open(MenuScreen::Chapel);
+    if (tutorial != nullptr)
+      tutorial->notify_chapel_opened();
+  }
   else if (input->is_action_just_pressed(interact_input) && nearby_merchant != nullptr && alive)
   {
     constexpr int MERCHANT_INTRO_ID = 201;
@@ -1062,9 +1663,13 @@ void PlayerController::read_item_input()
       start_merchant_intro();
     else
       menu->open(MenuScreen::Shop);
+    if (tutorial != nullptr)
+      tutorial->notify_merchant_opened();
   }
   else if (input->is_action_just_pressed(interact_input) && nearby_gate != nullptr && alive)
     nearby_gate->open(*this);
+  else if (input->is_action_just_pressed(interact_input) && nearby_transition != nullptr && alive)
+    nearby_transition->trigger(*this);
 
   const ItemId item = save.quick_slots().current();
   if (input->is_action_just_pressed(use_item_input) && item != NO_ITEM && save.inventory().count(item) > 0)
@@ -1074,13 +1679,33 @@ void PlayerController::read_item_input()
 void PlayerController::use_item()
 {
   if (item_in_use == ItemCatalog::COFFEE)
+  {
     health.heal(COFFEE_HEAL);
+    combat_profile.record_coffee_heal();
+    profile_dirty = true;
+    if (tutorial != nullptr)
+      tutorial->notify_used_coffee();
+    MusicManager::play_sfx(this, "res://audio/sfx/coffee_drink.ogg", -3.5f, 0.96f, 1.04f);
+    VfxHelper::spawn_sprite_burst(this, get_global_position() + Vector3(0.f, 0.5f, 0.f), VfxHelper::SpriteKind::SoftGlow, Color(0.55f, 0.98f, 0.58f, 0.95f), Color(1.f, 0.88f, 0.42f, 0.f), 22, 2.6f, 0.36f, 0.85f, 1.3f, true, true, 0.75f);
+    VfxHelper::spawn_shockwave(this, get_global_position(), Color(0.52f, 0.95f, 0.55f, 0.65f), 0.3f, 2.2f, 0.45f);
+    VfxHelper::spawn_flash_light(this, get_global_position() + Vector3(0.f, 1.2f, 0.f), Color(0.85f, 0.95f, 0.55f), 2.4f, 5.5f, 0.42f);
+  }
   else if (item_in_use == ItemCatalog::CANDLE)
   {
+    MusicManager::play_sfx(this, "res://audio/sfx/candle_use.ogg", -3.f, 0.98f, 1.02f);
+    VfxHelper::spawn_spectral_pillar(this, get_global_position(), Color(1.f, 0.88f, 0.45f, 0.92f), Color(1.f, 0.48f, 0.16f, 0.8f), 1.15f, 5.2f, 0.95f, true);
     set_global_position(spawn_point);
     set_velocity(Vector3());
+    camera_focus = spawn_point + UP * CAMERA_HEIGHT;
+    if (camera_pivot != nullptr)
+    {
+      camera_pivot->set_global_position(camera_focus);
+      camera_pivot->reset_physics_interpolation();
+    }
+    reset_physics_interpolation();
     release_lock();
     SaveFile::write(save);
+    VfxHelper::spawn_spectral_pillar(this, spawn_point, Color(1.f, 0.88f, 0.45f, 0.92f), Color(1.f, 0.48f, 0.16f, 0.8f), 1.15f, 5.2f, 0.95f, true);
   }
   else if (item_in_use == ItemCatalog::FIRE_GREASE || item_in_use == ItemCatalog::ICE_GREASE || item_in_use == ItemCatalog::HOLY_WATER)
   {
@@ -1088,18 +1713,45 @@ void PlayerController::use_item()
                       : item_in_use == ItemCatalog::ICE_GREASE ? Status::Chill : Status::Holy;
     coat.apply(kind); // Replaces whatever coat was on: one at a time.
     SaveFile::write(save);
+    const Vector3 blade_pos = weapon_bone != nullptr ? weapon_bone->get_global_position() : get_global_position() + Vector3(0.f, 1.1f, 0.f);
+    if (kind == Status::Burn)
+    {
+      MusicManager::play_sfx(this, "res://audio/sfx/grease_fire.ogg", -3.f, 0.96f, 1.04f);
+      VfxHelper::spawn_sprite_burst(this, blade_pos, VfxHelper::SpriteKind::FlameBurst, Color(1.f, 0.56f, 0.12f, 0.96f), Color(0.85f, 0.14f, 0.04f, 0.f), 22, 3.8f, 0.48f, 0.62f, 1.6f, true);
+      VfxHelper::spawn_shockwave(this, get_global_position(), Color(1.f, 0.46f, 0.10f, 0.72f), 0.35f, 2.6f, 0.4f);
+      VfxHelper::spawn_flash_light(this, blade_pos, Color(1.f, 0.5f, 0.12f), 3.0f, 6.0f, 0.38f);
+    }
+    else if (kind == Status::Chill)
+    {
+      MusicManager::play_sfx(this, "res://audio/sfx/grease_ice.ogg", -3.f, 0.96f, 1.04f);
+      VfxHelper::spawn_sprite_burst(this, blade_pos, VfxHelper::SpriteKind::SparkBolt, Color(0.62f, 0.94f, 1.f, 0.96f), Color(0.24f, 0.52f, 0.92f, 0.f), 22, 3.8f, 0.48f, 0.62f, -0.8f, true);
+      VfxHelper::spawn_shockwave(this, get_global_position(), Color(0.50f, 0.88f, 1.f, 0.72f), 0.35f, 2.6f, 0.4f);
+      VfxHelper::spawn_flash_light(this, blade_pos, Color(0.55f, 0.88f, 1.f), 3.0f, 6.0f, 0.38f);
+    }
+    else
+    {
+      MusicManager::play_sfx(this, "res://audio/sfx/chapel_rest.ogg", -4.f, 1.15f, 1.22f);
+      VfxHelper::spawn_sprite_burst(this, blade_pos, VfxHelper::SpriteKind::FlareStar, Color(1.f, 0.95f, 0.62f, 0.96f), Color(1.f, 0.82f, 0.32f, 0.f), 20, 3.2f, 0.44f, 0.68f, 1.1f, true);
+      VfxHelper::spawn_shockwave(this, get_global_position(), Color(1.f, 0.92f, 0.58f, 0.75f), 0.35f, 2.8f, 0.44f);
+      VfxHelper::spawn_flash_light(this, blade_pos, Color(1.f, 0.92f, 0.58f), 3.0f, 6.2f, 0.38f);
+    }
   }
   else if (item_in_use == ItemCatalog::HALLACA)
   {
     health.restore();
     feast_time = HALLACA_TIME;
     SaveFile::write(save);
+    MusicManager::play_sfx(this, "res://audio/sfx/coffee_drink.ogg", -3.f, 0.9f, 0.96f);
+    VfxHelper::spawn_burst(this, get_global_position() + Vector3(0.f, 0.6f, 0.f), Color(1.f, 0.82f, 0.32f, 0.95f), Color(0.45f, 0.95f, 0.45f, 0.f), 28, 3.2f, 0.09f, 0.85f, 1.2f, true);
+    VfxHelper::spawn_flash_light(this, get_global_position() + Vector3(0.f, 1.2f, 0.f), Color(1.f, 0.82f, 0.35f), 2.8f, 6.f, 0.45f);
   }
   else if (item_in_use == ItemCatalog::PAPELON)
   {
     actions.refill_stamina();
     sweet_time = PAPELON_TIME;
     SaveFile::write(save);
+    MusicManager::play_sfx(this, "res://audio/sfx/coffee_drink.ogg", -3.5f, 1.05f, 1.12f);
+    VfxHelper::spawn_burst(this, get_global_position() + Vector3(0.f, 0.6f, 0.f), Color(0.95f, 0.78f, 0.35f, 0.95f), Color(0.42f, 0.88f, 1.f, 0.f), 22, 3.0f, 0.08f, 0.75f, 1.3f, true);
   }
   item_in_use = NO_ITEM;
 }
@@ -1117,6 +1769,7 @@ void PlayerController::launch_machete()
   machete->set_visible(false);
   actions.release_weapon();
   heavy_swing_sound->play();
+  MusicManager::play_sfx(this, "res://audio/sfx/machete_throw.ogg", -3.5f, 0.96f, 1.06f);
 }
 
 void PlayerController::throw_hit(CombatTarget * target, const Vector3 & point)
@@ -1124,6 +1777,12 @@ void PlayerController::throw_hit(CombatTarget * target, const Vector3 & point)
   const int damage = blow_on(target, ThrownWeapon::DAMAGE * blow_scale() * save.throw_scale());
   target->take_hit(damage, get_global_position(), point);
   coat_target(target);
+  if (coat.active() || rage.active())
+  {
+    const Color c0 = weapon_vfx_color();
+    const bool is_fire = (coat.active() && coat.kind() == Status::Burn) || rage.active();
+    VfxHelper::spawn_hit_impact(this, point, (point - get_global_position()).normalized(), c0, 1.3f, is_fire);
+  }
   dealt(damage);
   // No hitstop: the blow lands away from the player, who is not the one feeling it.
   camera_shake = MIN(camera_shake + damage * SHAKE_PER_DAMAGE * 0.5f, 1.f);
@@ -1134,6 +1793,7 @@ void PlayerController::catch_machete()
 {
   thrown = nullptr;
   machete->set_visible(true);
+  MusicManager::play_sfx(this, "res://audio/sfx/machete_catch.ogg", -4.f, 0.95f, 1.05f);
   if (!actions.catch_weapon())
     return;
   current_clip = StringName();
@@ -1171,13 +1831,32 @@ void PlayerController::coat_target(CombatTarget * target) const
 
 void PlayerController::dealt(int damage)
 {
+  combat_profile.record_hit_landed(damage);
+  profile_dirty = true;
   if (save.has_skill(MacheteSkill::RAGE))
     rage.deal(damage);
+}
+
+Color PlayerController::weapon_vfx_color() const
+{
+  if (coat.active())
+  {
+    if (coat.kind() == Status::Burn)
+      return Color(1.f, 0.48f, 0.10f, 0.95f);
+    if (coat.kind() == Status::Chill)
+      return Color(0.48f, 0.88f, 1.f, 0.95f);
+    return Color(1.f, 0.92f, 0.56f, 0.95f);
+  }
+  if (rage.active())
+    return Color(1.f, 0.20f, 0.14f, 0.96f);
+  return Color(1.f, 0.88f, 0.62f, 0.88f);
 }
 
 void PlayerController::update_rage(float delta)
 {
   rage.update(delta);
+  if (rage_aura != nullptr)
+    rage_aura->set_emitting(rage.active() && !health.dead());
   if (body_mesh == nullptr)
     return;
   if (!rage.active())
@@ -1327,6 +2006,8 @@ void PlayerController::update_lock(float delta)
       release_lock();
     else
       lock_nearest();
+    if (tutorial != nullptr)
+      tutorial->notify_lock_on();
   }
 
   const CombatTarget * target = locked_target();
@@ -1358,12 +2039,51 @@ void PlayerController::update_hud(float delta)
   const float scale = get_viewport()->get_visible_rect().size.y / HUD_BASE_HEIGHT;
   hud_panel->set_scale(Vector2(scale, scale));
 
-  const bool dead = health.dead();
-  death_screen->set_visible(dead);
-  if (dead)
+  const bool dead = health.dead() || death_phase != DeathPhase::Alive;
+  if (death_phase == DeathPhase::WaitingRevive)
   {
-    const float appear = MIN((RESPAWN_TIME - respawn_time) / DEATH_FADE, 1.f);
-    death_screen->set_modulate(Color(1.f, 1.f, 1.f, appear * MIN(respawn_time / DEATH_FADE, 1.f)));
+    death_timer += delta;
+    death_screen->set_visible(true);
+    const float appear = MIN(death_timer / DEATH_FADE, 1.f);
+    death_screen->set_modulate(Color(1.f, 1.f, 1.f, appear));
+  }
+  else if (death_phase == DeathPhase::Blackout)
+  {
+    death_timer += delta;
+    const float fade_in = MIN(death_timer / BLACKOUT_FADE_IN, 1.f);
+    if (respawn_blackout != nullptr)
+    {
+      respawn_blackout->set_visible(true);
+      Object::cast_to<ColorRect>(respawn_blackout)->set_color(Color(0.f, 0.f, 0.f, fade_in));
+    }
+    if (death_timer >= BLACKOUT_FADE_IN)
+      death_screen->set_visible(false);
+    if (death_timer >= BLACKOUT_FADE_IN + BLACKOUT_HOLD)
+    {
+      respawn();
+      death_phase = DeathPhase::FadeIn;
+      death_timer = 0.f;
+    }
+  }
+  else if (death_phase == DeathPhase::FadeIn)
+  {
+    death_timer += delta;
+    const float alpha = MAX(1.f - death_timer / BLACKOUT_FADE_OUT, 0.f);
+    if (respawn_blackout != nullptr)
+      Object::cast_to<ColorRect>(respawn_blackout)->set_color(Color(0.f, 0.f, 0.f, alpha));
+    if (death_timer >= BLACKOUT_FADE_OUT)
+    {
+      if (respawn_blackout != nullptr)
+        respawn_blackout->set_visible(false);
+      death_phase = DeathPhase::Alive;
+      death_timer = 0.f;
+    }
+  }
+  else
+  {
+    death_screen->set_visible(false);
+    if (respawn_blackout != nullptr && !teleporting_chapel)
+      respawn_blackout->set_visible(false);
   }
 
   health_trail.update(health.ratio(), delta);
@@ -1384,16 +2104,34 @@ void PlayerController::update_hud(float delta)
       rage_bar->set_fill_color(rage.full() ? RAGE_FULL.lerp(Color(1, 0.9f, 0.5f), throb) : RAGE_FILLING);
   }
 
-  const bool in_dialogue = dialogue->is_open();
+  const bool in_dialogue = dialogue->is_open() || cutscene_active;
   const bool hud_busy = menu->is_open() || in_dialogue;
   if (!menu->is_open())
     hud_panel->set_visible(!in_dialogue);
   prompt_label->set_visible(!hud_busy);
   lochas_label->set_visible(!hud_busy);
+  if (tutorial != nullptr)
+  {
+    tutorial->tick(delta, hud_busy, dead);
+    if (!hud_busy && !dead)
+    {
+      tutorial->check_context(
+        health.ratio(),
+        save.inventory().count(ItemCatalog::COFFEE),
+        nearby_chapel != nullptr,
+        nearby_merchant != nullptr,
+        save.has_skill(MacheteSkill::THROW),
+        save.has_skill(MacheteSkill::RAGE),
+        save.has_death_mark());
+    }
+  }
   if (toast_time > 0.f)
   {
-    toast_time -= delta;
-    toast_label->set_visible(toast_time > 0.f);
+    toast_time = MAX(toast_time - delta, 0.f);
+    if (in_dialogue || toast_time <= 0.f)
+      toast_label->set_visible(false);
+    else if (toast_tween.is_valid() && toast_tween->is_running())
+      toast_label->set_visible(true);
   }
 
   const CombatTarget * target = locked_target();
@@ -1441,8 +2179,33 @@ void PlayerController::show_lochas(float value)
 void PlayerController::show_toast(const String & text)
 {
   toast_label->set_text(text);
-  toast_label->set_visible(true);
+  toast_label->set_pivot_offset(toast_label->get_size() * 0.5f);
+  toast_label->set_scale(Vector2(0.92f, 0.92f));
+  toast_label->set_modulate(Color(1.f, 1.f, 1.f, 0.f));
+  toast_label->set_visible(!(dialogue->is_open() || cutscene_active));
   toast_time = TOAST_TIME;
+
+  if (toast_tween.is_valid())
+    toast_tween->kill();
+  toast_tween = create_tween();
+  toast_tween->set_parallel(true);
+  toast_tween->tween_property(toast_label, "modulate:a", 1.f, TOAST_IN_TIME)
+      ->set_trans(Tween::TRANS_CUBIC)
+      ->set_ease(Tween::EASE_OUT);
+  toast_tween->tween_property(toast_label, "scale", Vector2(1.f, 1.f), TOAST_IN_TIME)
+      ->set_trans(Tween::TRANS_BACK)
+      ->set_ease(Tween::EASE_OUT);
+  toast_tween->set_parallel(false);
+  toast_tween->tween_interval(TOAST_HOLD_TIME);
+  toast_tween->set_parallel(true);
+  toast_tween->tween_property(toast_label, "modulate:a", 0.f, TOAST_OUT_TIME)
+      ->set_trans(Tween::TRANS_CUBIC)
+      ->set_ease(Tween::EASE_IN);
+  toast_tween->tween_property(toast_label, "scale", Vector2(0.96f, 0.96f), TOAST_OUT_TIME)
+      ->set_trans(Tween::TRANS_CUBIC)
+      ->set_ease(Tween::EASE_IN);
+  toast_tween->set_parallel(false);
+  toast_tween->tween_callback(Callable(toast_label, "set_visible").bind(false));
 }
 
 Vector3 PlayerController::root_motion_step(float delta) const
@@ -1457,8 +2220,7 @@ Vector3 PlayerController::root_motion_step(float delta) const
 
 void PlayerController::start_flourish(const StringName & clip, float time)
 {
-  play(clip, BLEND_TO_FLOURISH);
-  animator->set_speed_scale(1.f);
+  (void)clip;
   flourish_time = time;
 }
 
@@ -1480,27 +2242,15 @@ void PlayerController::update_locomotion_clip(float speed, bool grounded, float 
   const bool strafing = !strafe.is_empty();
   const bool striding = is_stride(current_clip);
   const bool fast = speed > run_speed * BRAKE_SPEED;
-  // Pushing against a wall stays idle, or the start would replay on every failed step.
-  if (moving && push >= FULL_PUSH && current_clip == idle_clip && !is_on_wall() && !strafing)
-    start_flourish(run_start_clip, RUN_START_TIME);
-  else if (!moving && fast && (striding || current_clip == run_start_clip))
-  {
-    start_flourish(run_stop_clip, RUN_STOP_TIME);
-    kick_dust(get_global_position());
-    step_sound->play();
-  }
-  else if (reversing && fast && striding)
-  {
-    start_flourish(run_turn_clip, RUN_TURN_TIME);
-    kick_dust(get_global_position());
-    step_sound->play();
-  }
-
   flourish_time = MAX(flourish_time - delta, 0.f);
-  const bool changed_mind = (current_clip == run_stop_clip && moving) || (current_clip == run_start_clip && !moving);
-  if (flourish_time > 0.f && !changed_mind)
-    return;
-  flourish_time = 0.f;
+  // Keep tactile brake/turn dust & footstep audio while crossfading directly between
+  // UAL locomotion clips (skipping mismatched legacy procedural start/stop/turn clips).
+  if (flourish_time <= 0.f && fast && striding && (!moving || reversing))
+  {
+    flourish_time = BRAKE_DUST_COOLDOWN;
+    kick_dust(get_global_position());
+    step_sound->play();
+  }
 
   const bool running = speed > RUN_THRESHOLD;
   const bool sprinting = !strafing && speed > (run_speed + SPRINT_SPEED) * 0.5f;
@@ -1601,11 +2351,13 @@ void PlayerController::update_camera(float delta)
     const Vector3 side = UP.cross(to_npc).normalized();
 
     // Shot-reverse-shot on the same side of the 180-degree line:
-    // NPC speaking -> camera on player's side looking at NPC's face.
-    // Player speaking -> camera on NPC's side looking back at player's face.
+    // NPC speaking -> camera on player's side looking at NPC's face with both in frame.
+    // Player speaking -> camera on NPC's side looking back at player's face with both in frame.
     const float c = Math::cos(DIALOGUE_SIDE_ANGLE);
     const float s = Math::sin(DIALOGUE_SIDE_ANGLE);
-    const Vector3 focus = (dialogue_npc_speaks ? npc_pos : player_pos) + UP * DIALOGUE_FOCUS_HEIGHT;
+    const Vector3 speaker_pos = dialogue_npc_speaks ? npc_pos : player_pos;
+    const Vector3 listener_pos = dialogue_npc_speaks ? player_pos : npc_pos;
+    const Vector3 focus = speaker_pos.lerp(listener_pos, 0.24f) + UP * DIALOGUE_FOCUS_HEIGHT;
     const Vector3 cam_dir = (dialogue_npc_speaks ? (-to_npc * c + side * s) : (to_npc * c + side * s)).normalized();
     const float target_cam_yaw = Math::atan2(cam_dir.x, cam_dir.z);
 
@@ -1627,7 +2379,11 @@ void PlayerController::update_camera(float delta)
   {
     const Vector2 look = Input::get_singleton()->get_vector(camera_left, camera_right, camera_up, camera_down);
     if (look.length_squared() > 0.01f)
+    {
       dialogue_exit_blend = 0.f;
+      if (tutorial != nullptr)
+        tutorial->notify_look(look.length() * CAMERA_STICK_SPEED * delta);
+    }
     camera_yaw -= look.x * CAMERA_STICK_SPEED * delta;
     camera_pitch -= look.y * CAMERA_STICK_SPEED * delta;
     if (dialogue_exit_blend > 0.f)

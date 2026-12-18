@@ -10,7 +10,9 @@
 #include <game/enemies/dog_enemy.hpp>
 #include <game/enemies/guino_enemy.hpp>
 #include <game/enemies/rat_enemy.hpp>
+#include <game/enemies/silbon_enemy.hpp>
 #include <game/enemies/skeleton_enemy.hpp>
+#include <game/ui/combat_profile_overlay.hpp>
 #include <game/ui/dialogue_box.hpp>
 #include <game/ui/facet_plate.hpp>
 #include <game/ui/key_button.hpp>
@@ -19,17 +21,21 @@
 #include <game/ui/item_slot.hpp>
 #include <game/ui/stat_bar.hpp>
 #include <game/ui/title_screen.hpp>
+#include <game/ui/tutorial_overlay.hpp>
 #include <game/enemies/training_dummy.hpp>
 #include <game/weapons/weapon_trail.hpp>
+#include <game/world/boss_arena_trigger.hpp>
 #include <game/world/chapel.hpp>
 #include <game/npcs/dialogue_npc.hpp>
 #include <game/npcs/merchant.hpp>
+#include <game/world/level_transition.hpp>
 #include <game/world/shortcut_gate.hpp>
 #include <game/weapons/thrown_machete.hpp>
 #include <game/world/loot_pickup.hpp>
 #include <game/world/lost_lochas.hpp>
 #include <game/world/music_manager.hpp>
 #include <game/world/opening_cutscene.hpp>
+#include <game/world/silbon_victory_sequence.hpp>
 
 using namespace godot;
 
@@ -46,6 +52,7 @@ static void initialize(ModuleInitializationLevel level)
     GDREGISTER_RUNTIME_CLASS(RatEnemy);
     GDREGISTER_RUNTIME_CLASS(DogEnemy);
     GDREGISTER_RUNTIME_CLASS(GuinoEnemy);
+    GDREGISTER_RUNTIME_CLASS(SilbonEnemy);
     GDREGISTER_RUNTIME_CLASS(BoneProjectile);
     GDREGISTER_RUNTIME_CLASS(TrainingDummy);
     GDREGISTER_RUNTIME_CLASS(WeaponTrail);
@@ -56,15 +63,20 @@ static void initialize(ModuleInitializationLevel level)
     GDREGISTER_RUNTIME_CLASS(KeyButton);
     GDREGISTER_RUNTIME_CLASS(SkillTreeView);
     GDREGISTER_RUNTIME_CLASS(TitleScreen);
+    GDREGISTER_RUNTIME_CLASS(TutorialOverlay);
+    GDREGISTER_RUNTIME_CLASS(CombatProfileOverlay);
+    GDREGISTER_RUNTIME_CLASS(BossArenaTrigger);
     GDREGISTER_RUNTIME_CLASS(Chapel);
     GDREGISTER_RUNTIME_CLASS(DialogueNpc);
     GDREGISTER_RUNTIME_CLASS(Merchant);
+    GDREGISTER_RUNTIME_CLASS(LevelTransition);
     GDREGISTER_RUNTIME_CLASS(ShortcutGate);
     GDREGISTER_RUNTIME_CLASS(ThrownMachete);
     GDREGISTER_RUNTIME_CLASS(LostLochas);
     GDREGISTER_RUNTIME_CLASS(LootPickup);
     GDREGISTER_RUNTIME_CLASS(MusicManager);
     GDREGISTER_RUNTIME_CLASS(OpeningCutscene);
+    GDREGISTER_RUNTIME_CLASS(SilbonVictorySequence);
   }
 }
 

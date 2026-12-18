@@ -1,0 +1,302 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://models/characters/silbon.glb" id="1_model"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/opening/whistle.ogg" id="2_whistle"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/claw_swing.ogg" id="3_claw"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/sack_slam.ogg" id="4_sack"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/bone_throw.ogg" id="5_throw"]
+[ext_resource type="AudioStreamOggVorbis" path="res://audio/silbon/scream.ogg" id="6_scream"]
+[ext_resource type="FontFile" path="res://fonts/Oswald.ttf" id="7_oswald"]
+[ext_resource type="FontFile" path="res://fonts/Cinzel.ttf" id="8_cinzel"]
+
+[sub_resource type="CapsuleShape3D" id="body_shape"]
+radius = 0.65
+height = 3.2
+
+[sub_resource type="CapsuleShape3D" id="claw_shape"]
+radius = 0.35
+height = 1.25
+
+[sub_resource type="CapsuleShape3D" id="sack_shape"]
+radius = 0.48
+height = 1.4
+
+[sub_resource type="CylinderShape3D" id="slam_shape"]
+height = 1.4
+radius = 3.0
+
+[sub_resource type="CylinderShape3D" id="scream_shape"]
+height = 3.0
+radius = 6.2
+
+[sub_resource type="StandardMaterial3D" id="spark_material"]
+shading_mode = 0
+vertex_color_use_as_albedo = true
+
+[sub_resource type="BoxMesh" id="spark_mesh"]
+material = SubResource("spark_material")
+size = Vector3(0.07, 0.07, 0.07)
+
+[sub_resource type="Gradient" id="spark_fade"]
+colors = PackedColorArray(1, 0.95, 0.75, 1, 0.75, 0.68, 0.5, 0)
+
+[sub_resource type="BoxMesh" id="dust_mesh"]
+material = SubResource("spark_material")
+size = Vector3(0.18, 0.18, 0.18)
+
+[sub_resource type="Gradient" id="dust_fade"]
+colors = PackedColorArray(0.45, 0.4, 0.34, 0.9, 0.24, 0.22, 0.2, 0)
+
+[sub_resource type="BoxMesh" id="wave_mesh"]
+material = SubResource("spark_material")
+size = Vector3(0.14, 0.28, 0.14)
+
+[sub_resource type="Gradient" id="wave_fade"]
+colors = PackedColorArray(0.82, 0.9, 1, 0.85, 0.45, 0.52, 0.65, 0)
+
+[sub_resource type="FontVariation" id="title_font"]
+base_font = ExtResource("7_oswald")
+variation_opentype = {
+2003265652: 600
+}
+spacing_glyph = 3
+
+[sub_resource type="FontVariation" id="epithet_font"]
+base_font = ExtResource("7_oswald")
+variation_opentype = {
+2003265652: 500
+}
+spacing_glyph = 4
+
+[sub_resource type="FontVariation" id="boss_name_font"]
+base_font = ExtResource("8_cinzel")
+variation_opentype = {
+2003265652: 700
+}
+spacing_glyph = 7
+
+[node name="SilbonEnemy" type="SilbonEnemy"]
+collision_layer = 12
+collision_mask = 11
+
+[node name="Navigator" type="NavigationAgent3D" parent="."]
+path_desired_distance = 1.0
+target_desired_distance = 1.0
+
+[node name="Body" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
+shape = SubResource("body_shape")
+
+[node name="Model" parent="." instance=ExtResource("1_model")]
+
+[node name="ClawBone" type="BoneAttachment3D" parent="Model/armature_silbon/Skeleton3D"]
+bone_name = "hand_r"
+bone_idx = 17
+
+[node name="Hitbox" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D/ClawBone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
+enabled = false
+shape = SubResource("claw_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="SackBone" type="BoneAttachment3D" parent="Model/armature_silbon/Skeleton3D"]
+bone_name = "sack"
+bone_idx = 12
+
+[node name="Hitbox" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D/SackBone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+enabled = false
+shape = SubResource("sack_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="Slam" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.7, 1.8)
+enabled = false
+shape = SubResource("slam_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="Dust" type="CPUParticles3D" parent="Model/armature_silbon/Skeleton3D/Slam"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.6, 0)
+emitting = false
+amount = 72
+lifetime = 1.1
+one_shot = true
+explosiveness = 1.0
+local_coords = false
+mesh = SubResource("dust_mesh")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.1
+emission_ring_radius = 2.6
+emission_ring_inner_radius = 0.6
+direction = Vector3(0, 1, 0)
+spread = 70.0
+gravity = Vector3(0, -3, 0)
+initial_velocity_min = 2.0
+initial_velocity_max = 5.5
+damping_min = 2.0
+damping_max = 3.0
+scale_amount_min = 1.4
+scale_amount_max = 3.2
+color_ramp = SubResource("dust_fade")
+
+[node name="Scream" type="ShapeCast3D" parent="Model/armature_silbon/Skeleton3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+enabled = false
+shape = SubResource("scream_shape")
+target_position = Vector3(0, 0, 0)
+collision_mask = 2
+
+[node name="Wave" type="CPUParticles3D" parent="Model/armature_silbon/Skeleton3D/Scream"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+emitting = false
+amount = 96
+lifetime = 0.85
+one_shot = true
+explosiveness = 0.9
+local_coords = false
+mesh = SubResource("wave_mesh")
+emission_shape = 6
+emission_ring_axis = Vector3(0, 1, 0)
+emission_ring_height = 0.4
+emission_ring_radius = 1.2
+emission_ring_inner_radius = 0.8
+spread = 180.0
+flatness = 0.85
+gravity = Vector3(0, 0.2, 0)
+initial_velocity_min = 6.5
+initial_velocity_max = 9.5
+damping_min = 3.0
+damping_max = 4.5
+scale_amount_min = 1.2
+scale_amount_max = 2.6
+color_ramp = SubResource("wave_fade")
+
+[node name="Sparks" type="CPUParticles3D" parent="."]
+physics_interpolation_mode = 2
+emitting = false
+amount = 34
+lifetime = 0.5
+one_shot = true
+explosiveness = 1.0
+local_coords = false
+mesh = SubResource("spark_mesh")
+spread = 40.0
+gravity = Vector3(0, -11, 0)
+initial_velocity_min = 3.0
+initial_velocity_max = 7.5
+color_ramp = SubResource("spark_fade")
+
+[node name="BarLayer" type="CanvasLayer" parent="."]
+
+[node name="HealthBar" type="StatBar" parent="BarLayer"]
+layout_mode = 3
+anchors_preset = 0
+offset_right = 700.0
+offset_bottom = 22.0
+mouse_filter = 2
+fill_color = Color(0.72, 0.08, 0.1, 1)
+tip = 14.0
+
+[node name="TitleBackdrop" type="Polygon2D" parent="BarLayer/HealthBar"]
+show_behind_parent = true
+color = Color(0.06, 0.03, 0.04, 0.72)
+polygon = PackedVector2Array(26, -42, 92, -74, 608, -74, 674, -42, 616, -9, 84, -9)
+
+[node name="CrestRule" type="Polygon2D" parent="BarLayer/HealthBar"]
+color = Color(0.95, 0.72, 0.3, 0.92)
+polygon = PackedVector2Array(44, -8, 336, -9.5, 350, -14, 364, -9.5, 656, -8, 364, -6.5, 350, -2, 336, -6.5)
+
+[node name="CrestLeft" type="Polygon2D" parent="BarLayer/HealthBar"]
+position = Vector2(158, -51)
+polygon = PackedVector2Array(-68, 0, -24, -3, -12, 0, -24, 3, -12, 0, 0, -9, 12, 0, 0, 9, -6, 0, 0, -4.5, 6, 0, 0, 4.5)
+polygons = [PackedInt32Array(0, 1, 2, 3), PackedInt32Array(4, 5, 6, 7), PackedInt32Array(8, 9, 10, 11)]
+vertex_colors = PackedColorArray(0.55, 0.37, 0.13, 0.9, 0.95, 0.72, 0.3, 1, 1, 0.88, 0.55, 1, 0.76, 0.53, 0.2, 1, 0.95, 0.72, 0.3, 1, 1, 0.88, 0.55, 1, 0.76, 0.53, 0.2, 1, 0.55, 0.37, 0.13, 1, 0.15, 0.09, 0.07, 1, 0.78, 0.14, 0.13, 1, 0.78, 0.14, 0.13, 1, 0.15, 0.09, 0.07, 1)
+
+[node name="CrestRight" type="Polygon2D" parent="BarLayer/HealthBar"]
+position = Vector2(542, -51)
+polygon = PackedVector2Array(68, 0, 24, -3, 12, 0, 24, 3, 12, 0, 0, -9, -12, 0, 0, 9, 6, 0, 0, -4.5, -6, 0, 0, 4.5)
+polygons = [PackedInt32Array(0, 1, 2, 3), PackedInt32Array(4, 5, 6, 7), PackedInt32Array(8, 9, 10, 11)]
+vertex_colors = PackedColorArray(0.55, 0.37, 0.13, 0.9, 0.95, 0.72, 0.3, 1, 1, 0.88, 0.55, 1, 0.76, 0.53, 0.2, 1, 0.95, 0.72, 0.3, 1, 1, 0.88, 0.55, 1, 0.76, 0.53, 0.2, 1, 0.55, 0.37, 0.13, 1, 0.15, 0.09, 0.07, 1, 0.78, 0.14, 0.13, 1, 0.78, 0.14, 0.13, 1, 0.15, 0.09, 0.07, 1)
+
+[node name="Name" type="Label" parent="BarLayer/HealthBar"]
+layout_mode = 0
+offset_left = 150.0
+offset_top = -76.0
+offset_right = 550.0
+offset_bottom = -26.0
+pivot_offset = Vector2(200, 25)
+theme_override_colors/font_color = Color(0.99, 0.94, 0.8, 1)
+theme_override_colors/font_outline_color = Color(0.12, 0.06, 0.05, 1)
+theme_override_colors/font_shadow_color = Color(0.03, 0.01, 0.01, 0.95)
+theme_override_constants/outline_size = 8
+theme_override_constants/shadow_offset_x = 3
+theme_override_constants/shadow_offset_y = 4
+theme_override_fonts/font = SubResource("boss_name_font")
+theme_override_font_sizes/font_size = 38
+text = "EL SILBÓN"
+uppercase = true
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Epithet" type="Label" parent="BarLayer/HealthBar"]
+layout_mode = 0
+offset_left = 60.0
+offset_top = -31.0
+offset_right = 640.0
+offset_bottom = -11.0
+pivot_offset = Vector2(290, 10)
+theme_override_colors/font_color = Color(0.95, 0.74, 0.34, 0.96)
+theme_override_colors/font_outline_color = Color(0.12, 0.06, 0.05, 1)
+theme_override_constants/outline_size = 4
+theme_override_fonts/font = SubResource("epithet_font")
+theme_override_font_sizes/font_size = 13
+text = "EL LADRÓN DE LA MÚSICA  ·  LEYENDA DEL LLANO"
+uppercase = true
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="PhaseLabel" type="Label" parent="BarLayer/HealthBar"]
+layout_mode = 0
+offset_left = 130.0
+offset_top = 27.0
+offset_right = 570.0
+offset_bottom = 53.0
+pivot_offset = Vector2(220, 13)
+theme_override_colors/font_color = Color(0.92, 0.86, 0.72, 1)
+theme_override_colors/font_outline_color = Color(0.12, 0.06, 0.05, 1)
+theme_override_colors/font_shadow_color = Color(0.04, 0.02, 0.02, 0.9)
+theme_override_constants/outline_size = 4
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_fonts/font = SubResource("title_font")
+theme_override_font_sizes/font_size = 15
+text = "◆  FASE I  ·  EL ACECHO  ◆"
+uppercase = true
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Whistle" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("2_whistle")
+volume_db = -12.0
+
+[node name="ClawSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("3_claw")
+volume_db = -1.0
+
+[node name="SackSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("4_sack")
+volume_db = 0.0
+
+[node name="ThrowSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("5_throw")
+volume_db = -1.0
+
+[node name="ScreamSound" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("6_scream")
+volume_db = 1.0
+
+[editable path="Model"]

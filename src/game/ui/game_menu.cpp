@@ -16,6 +16,7 @@
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/viewport.hpp>
+#include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/string.hpp>
 
 using namespace godot;
@@ -44,8 +45,9 @@ constexpr float DIM_SATURATION = 0.28f;
 constexpr float DIM_BRIGHTNESS = 0.55f;
 constexpr float DIM_TIME = 0.25f;
 const char * const TITLE_SCENE = "res://scenes/ui/title.tscn";
-constexpr int PAUSE_ROWS = 3;
-enum PauseRow { ROW_RESUME, ROW_OPTIONS, ROW_TO_TITLE };
+constexpr int PAUSE_ROWS = 4;
+enum PauseRow { ROW_RESUME, ROW_CONTROLS, ROW_OPTIONS, ROW_TO_TITLE };
+constexpr int CONFIRM_ROWS = 2;
 
 constexpr int CHAPEL_ROWS = 4;
 enum ChapelRow { ROW_REST, ROW_LEVEL_UP, ROW_INVENTORY, ROW_LEAVE };
@@ -115,6 +117,11 @@ String tip_status(SkillTreeView::State state, const String & action, int price, 
 }
 }
 
+void GameMenu::_bind_methods()
+{
+  ClassDB::bind_method(D_METHOD("on_viewport_resized"), &GameMenu::on_viewport_resized);
+}
+
 void GameMenu::_ready()
 {
   // A paused tree still has to hear the menu that resumes it.
@@ -155,7 +162,20 @@ void GameMenu::_ready()
     slot->set_mouse_filter(MOUSE_FILTER_IGNORE);
     grid->add_child(slot);
   }
+  if (Viewport * vp = get_viewport())
+    vp->connect("size_changed", callable_mp(this, &GameMenu::on_viewport_resized));
   set_visible(false);
+}
+
+void GameMenu::on_viewport_resized()
+{
+  place_sheet();
+  if (menu.is_open())
+  {
+    sheet->set_position(sheet_rest);
+    if (board->is_visible())
+      board->set_position(board_rest);
+  }
 }
 
 void GameMenu::open(MenuScreen screen)
@@ -390,6 +410,8 @@ void GameMenu::adjust_option(int direction)
 // Rows stay alive here, so the one left and the one reached can play their tween.
 void GameMenu::move_row(int step)
 {
+  if (row_count() == 0)
+    return;
   const int from = menu.cursor();
   if (menu.screen() == MenuScreen::Inventory || tree_screen())
   {
@@ -436,8 +458,10 @@ bool GameMenu::handle_mouse(const Ref<InputEvent> & event)
   const int entry = entry_at(at);
   if (entry != NO_ENTRY && entry != menu.cursor())
     move_row(entry - menu.cursor());
+  const bool over_tree_action = tree_screen() && rows->get_child_count() > 0 &&
+                                Object::cast_to<Control>(rows->get_child(0))->get_global_rect().has_point(at);
   // A hand over anything that answers a click, as on any other button.
-  Input::get_singleton()->set_default_cursor_shape(entry != NO_ENTRY ? Input::CURSOR_POINTING_HAND : Input::CURSOR_ARROW);
+  Input::get_singleton()->set_default_cursor_shape(entry != NO_ENTRY || over_tree_action ? Input::CURSOR_POINTING_HAND : Input::CURSOR_ARROW);
 
   const InputEventMouseButton * button = Object::cast_to<InputEventMouseButton>(*event);
   if (button == nullptr || !button->is_pressed())
@@ -452,12 +476,20 @@ bool GameMenu::handle_mouse(const Ref<InputEvent> & event)
 void GameMenu::click(const Vector2 & at, int entry)
 {
   const bool inventory = menu.screen() == MenuScreen::Inventory;
-  if (hint_back->get_global_transform().xform(hint_back->plate_rect()).has_point(at))
+  if (hint_back->is_visible() && hint_back->get_global_transform().xform(hint_back->plate_rect()).has_point(at))
     go_back();
-  else if (inventory && hints->get_global_transform().xform(hints->plate_rect()).has_point(at))
+  else if (hints->is_visible() && hints->get_global_transform().xform(hints->plate_rect()).has_point(at))
   {
-    hints->press();
-    next_sort();
+    if (inventory && hints->get_text().begins_with("R  "))
+    {
+      hints->press();
+      next_sort();
+    }
+    else if (menu.screen() != MenuScreen::Options && menu.screen() != MenuScreen::Controls)
+    {
+      accept();
+      return;
+    }
   }
   else if (inventory && tab_prev->get_global_rect().has_point(at))
     next_tab(-1);
@@ -471,12 +503,21 @@ void GameMenu::click(const Vector2 & at, int entry)
     show_tab(ItemKind::Weapon);
   else if (menu.screen() == MenuScreen::Options)
   {
-    const int direction = entry == NO_ENTRY ? 0 : GameSettings::click_direction(Object::cast_to<Control>(rows->get_child(entry))->get_global_rect(), at.x);
-    if (direction != 0)
+    if (entry == NO_ENTRY)
+      return;
+    if (GameSettings::is_toggle(entry))
+      adjust_option(1);
+    else if (const int direction = GameSettings::click_direction(Object::cast_to<Control>(rows->get_child(entry))->get_global_rect(), at.x))
       adjust_option(direction);
     return;
   }
-  else if (!inventory && entry != NO_ENTRY)
+  else if (tree_screen() && rows->get_child_count() > 0 &&
+           Object::cast_to<Control>(rows->get_child(0))->get_global_rect().has_point(at))
+  {
+    accept();
+    return;
+  }
+  else if (entry != NO_ENTRY)
   {
     accept();
     return;
@@ -490,6 +531,9 @@ void GameMenu::click(const Vector2 & at, int entry)
 
 int GameMenu::entry_at(const Vector2 & at) const
 {
+  if (menu.screen() == MenuScreen::Controls)
+    return NO_ENTRY;
+
   if (menu.screen() == MenuScreen::Inventory)
   {
     const int count = row_count();
@@ -538,13 +582,17 @@ int GameMenu::row_count() const
   switch (menu.screen())
   {
     case MenuScreen::Chapel:
-      return CHAPEL_ROWS;
+      return player->has_chapel_teleport() ? CHAPEL_ROWS + 1 : CHAPEL_ROWS;
     case MenuScreen::Stats:
       return STAT_COUNT * PlayerStats::MAX_LEVEL;
     case MenuScreen::Pause:
       return PAUSE_ROWS;
     case MenuScreen::Options:
       return GameSettings::ROWS;
+    case MenuScreen::Controls:
+      return 0;
+    case MenuScreen::Confirm:
+      return CONFIRM_ROWS;
     case MenuScreen::Shop:
       return SHOP_ROWS;
     case MenuScreen::ShopBuy:
@@ -560,13 +608,28 @@ int GameMenu::row_count() const
 
 void GameMenu::accept()
 {
+  if (menu.screen() == MenuScreen::Controls)
+    return;
   hints->press();
   switch (menu.screen())
   {
     case MenuScreen::Chapel:
-      if (menu.cursor() == ROW_LEAVE)
+    {
+      const bool can_teleport = player->has_chapel_teleport();
+      const int leave_row = can_teleport ? CHAPEL_ROWS : ROW_LEAVE;
+      if (menu.cursor() == leave_row)
       {
         close();
+        return;
+      }
+      if (can_teleport && menu.cursor() == ROW_LEAVE)
+      {
+        UiSounds::play(this, "Accept");
+        menu.close();
+        dim_world(false);
+        board->set_visible(false);
+        set_visible(false);
+        player->teleport_from_chapel();
         return;
       }
       if (menu.cursor() == ROW_REST)
@@ -577,6 +640,7 @@ void GameMenu::accept()
       menu.open(menu.cursor() == ROW_LEVEL_UP ? MenuScreen::Stats : MenuScreen::Inventory);
       UiSounds::play(this, "Accept");
       break;
+    }
     case MenuScreen::Stats:
       accept_stat();
       return;
@@ -584,6 +648,13 @@ void GameMenu::accept()
       accept_pause();
       return;
     case MenuScreen::Options:
+      if (GameSettings::is_toggle(menu.cursor()))
+        adjust_option(1);
+      return;
+    case MenuScreen::Controls:
+      return;
+    case MenuScreen::Confirm:
+      accept_confirm();
       return;
     case MenuScreen::Shop:
       accept_shop();
@@ -652,6 +723,7 @@ void GameMenu::rest()
 
 void GameMenu::refresh()
 {
+  hints->set_visible(true);
   hints->set_disabled(false);
   subtitle->set_text(String());
   for (int i = rows->get_child_count() - 1; i >= 0; --i)
@@ -682,7 +754,7 @@ void GameMenu::refresh()
   board->set_visible(tree);
   // The board covers the corner of the bars, so they step aside while it is up.
   get_node<Control>("../Panel")->set_visible(!tree);
-  stencil->set_visible(menu.screen() == MenuScreen::Pause || menu.screen() == MenuScreen::Options);
+  stencil->set_visible(menu.screen() == MenuScreen::Pause || menu.screen() == MenuScreen::Options || menu.screen() == MenuScreen::Confirm);
   item_name->set_text(String());
 
   switch (menu.screen())
@@ -698,6 +770,12 @@ void GameMenu::refresh()
       break;
     case MenuScreen::Options:
       show_options();
+      break;
+    case MenuScreen::Controls:
+      show_controls();
+      break;
+    case MenuScreen::Confirm:
+      show_confirm();
       break;
     case MenuScreen::Shop:
       show_shop();
@@ -780,18 +858,29 @@ void GameMenu::add_row(const String & value, bool selected, const String & right
 void GameMenu::accept_pause()
 {
   if (menu.cursor() == ROW_RESUME)
-    close();
-  else
   {
-    UiSounds::play(this, "Accept");
-    if (menu.cursor() == ROW_TO_TITLE)
-    {
-      leave_to_title();
-      return;
-    }
-    menu.open(MenuScreen::Options);
-    refresh();
+    close();
+    return;
   }
+  UiSounds::play(this, "Accept");
+  if (menu.cursor() == ROW_CONTROLS)
+    menu.open(MenuScreen::Controls);
+  else if (menu.cursor() == ROW_OPTIONS)
+    menu.open(MenuScreen::Options);
+  else
+    menu.open(MenuScreen::Confirm);
+  refresh();
+}
+
+void GameMenu::accept_confirm()
+{
+  if (menu.cursor() == 0)
+  {
+    go_back();
+    return;
+  }
+  UiSounds::play(this, "Accept");
+  leave_to_title();
 }
 
 // Everything that matters was saved when it happened, so there is nothing to write here.
@@ -808,6 +897,7 @@ void GameMenu::show_pause()
   title->set_text("Pausa");
   detail->set_text(String());
   add_row("Continuar", menu.cursor() == ROW_RESUME);
+  add_row("Controles", menu.cursor() == ROW_CONTROLS);
   add_row("Opciones", menu.cursor() == ROW_OPTIONS);
   add_row("Salir al inicio", menu.cursor() == ROW_TO_TITLE);
   hints->set_text("E  aceptar");
@@ -824,6 +914,45 @@ void GameMenu::show_options()
   hint_back->set_text("Esc  volver");
 }
 
+void GameMenu::show_controls()
+{
+  title->set_text("Controles");
+  subtitle->set_text(text("Teclado y ratón"));
+  add_row(text("Moverse"), false, "WASD");
+  add_row(text("Esquivar / Correr"), false, "Shift");
+  add_row(text("Saltar"), false, "Espacio");
+  add_row(text("Golpe rápido / fuerte"), false, "Clic izq. / der.");
+  add_row(text("Fijar enemigo"), false, "Q");
+  add_row(text("Hablar / Capilla"), false, "E");
+  add_row(text("Tomar café / Cambiar"), false, "R  /  F");
+  add_row(text("Abrir bolso"), false, "I");
+  add_row(text("Ver guía rápida"), false, "H");
+  if (player != nullptr)
+  {
+    const bool has_throw = player->progress().has_skill(MacheteSkill::THROW);
+    const bool has_rage = player->progress().has_skill(MacheteSkill::RAGE);
+    if (has_throw && has_rage)
+      add_row(text("Machete / Arrechera"), false, "G  /  V");
+    else if (has_throw)
+      add_row(text("Lanzar machete"), false, "G");
+    else if (has_rage)
+      add_row(text("Activar Arrechera"), false, "V");
+  }
+  detail->set_text(text("Esc: pausa  ·  En menús también puedes usar el ratón."));
+  hints->set_visible(false);
+  hint_back->set_text("Esc  volver");
+}
+
+void GameMenu::show_confirm()
+{
+  title->set_text(text("¿Salir al inicio?"));
+  detail->set_text(text("Tu progreso guardado se mantiene."));
+  add_row(text("Seguir jugando"), menu.cursor() == 0);
+  add_row(text("Salir al inicio"), menu.cursor() == 1);
+  hints->set_text("E  elegir");
+  hint_back->set_text("Esc  volver");
+}
+
 void GameMenu::show_chapel()
 {
   const PlayerProgress & progress = player->progress();
@@ -837,10 +966,14 @@ void GameMenu::show_chapel()
     detail->set_text(text("Pasó un día. La locha perdió valor."));
   else
     detail->set_text(text("Pasó un día. Los enemigos volvieron a su sitio."));
+  const bool can_teleport = player->has_chapel_teleport();
+  const int leave_row = can_teleport ? CHAPEL_ROWS : ROW_LEAVE;
   add_row("Descansar", menu.cursor() == ROW_REST);
   add_row("Subir de nivel", menu.cursor() == ROW_LEVEL_UP);
   add_row("Inventario", menu.cursor() == ROW_INVENTORY);
-  add_row("Salir", menu.cursor() == ROW_LEAVE);
+  if (can_teleport)
+    add_row(player->chapel_teleport_label(), menu.cursor() == ROW_LEAVE);
+  add_row("Salir", menu.cursor() == leave_row);
   hints->set_text("E  aceptar");
   hint_back->set_text("Esc  salir");
 }
@@ -991,8 +1124,11 @@ void GameMenu::show_shop_buy()
     const Item & item = catalog[stock[i]];
     add_row(text(item.name), menu.cursor() == i, vformat(text("%d lochas"), progress.shop_price(item.value, zone)));
   }
+  const bool can_afford = count > 0 && progress.lochas() >= progress.shop_price(catalog[stock[menu.cursor()]].value, zone);
   const String described = count > 0 ? text(catalog[stock[menu.cursor()]].description) + "\n" : String();
-  detail->set_text(described + vformat(text("Tienes: %d lochas"), progress.lochas()));
+  const String shortage = (count > 0 && !can_afford) ? text("\nNo te alcanzan las lochas.") : String();
+  detail->set_text(described + vformat(text("Tienes: %d lochas"), progress.lochas()) + shortage);
+  hints->set_disabled(!can_afford);
   hints->set_text("E  comprar");
   hint_back->set_text("Esc  volver");
 }
@@ -1016,6 +1152,7 @@ void GameMenu::show_shop_sell()
     detail->set_text(vformat(text("Paga más mientras más cae la locha.\nTienes: %d lochas"), progress.lochas()));
   else
     detail->set_text(text("No tienes nada que le interese."));
+  hints->set_disabled(count == 0);
   hints->set_text("E  vender");
   hint_back->set_text("Esc  volver");
 }
