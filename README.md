@@ -1,24 +1,38 @@
 # Nightmare 58
 
-## Resumen
+**Nightmare 58** es un *souls-like* 3D *low poly* ambientado en una Venezuela distópica entre 2015 y 2018. Tras regresar al país en busca de su madre, el protagonista recorre una ciudad marcada por los apagones, la escasez y la hiperinflación, enfrentando amenazas callejeras y leyendas urbanas venezolanas como **Güino** y **El Silbón**.
 
-**Nightmare 58** es un *souls-like* 3D *low poly* ambientado en una Venezuela distópica entre 2015 y 2018. El protagonista recorre un país golpeado por los apagones, la escasez y la hiperinflación, enfrentando amenazas callejeras y leyendas urbanas venezolanas como **Güino** y **El Silbón**.
-
-Es el proyecto de **Programación 3 (Estructuras de Datos)** (Universidad de Los Andes, B-2026): todas las estructuras de datos de los sistemas del juego —árbol de habilidades, inventario, bestiario, récords de jefes, economía inflacionaria, grafo de niveles, árboles de comportamiento e IA adaptativa de El Silbón— están implementadas estrictamente con **DeSiGNAR** en **C++17**, integrado en **Godot 4.7.2** mediante **GDExtension** (sin GDScript). Soporta **GNU/Linux**, **Windows** y **macOS**.
-
-- Diseño del juego: [docs/PDD.md](docs/PDD.md)
-- Documento técnico y evolución semanal: [docs/documento-tecnico.md](docs/documento-tecnico.md) ([PDF](docs/documento-tecnico.pdf))
-- Justificaciones de estructuras (`J-001`–`J-024`): [docs/Justificaciones.md](docs/Justificaciones.md)
+Todo el juego está escrito en **C++17** e integrado en **Godot 4.7.2** mediante **GDExtension** (sin GDScript), utilizando **DeSiGNAR** como biblioteca exclusiva de estructuras de datos y algoritmos. Soporta **GNU/Linux**, **Windows** y **macOS**.
 
 ---
 
-## DeSiGNAR
+## Características (Capítulo 1)
 
-Todas las estructuras de datos del proyecto provienen de [DeSiGNAR](https://r3mmurd.github.io/DeSiGNAR/) (C++17), incluida como submódulo de Git en `extern/DeSiGNAR`:
+- **Cinemática de apertura y tutorial interactivo:** viaje nocturno en carro con Luis a través de la ciudad devastada hasta el accidente que inicia el recorrido.
+- **Dos regiones jugables conectadas:**
+  - **Avenida Devastada:** combate cuerpo a cuerpo con combos, esquiva y fijado de objetivo, Capilla con El Padre (descanso, mejora de estadísticas y viaje rápido), tienda del Bachaquero con economía inflacionaria y árbol de mejoras del machete, y enfrentamiento contra el minijefe **Güino**.
+  - **El Llano:** transición nocturna hacia la llanura abierta, capilla avanzada y combate contra el jefe final **El Silbón** en tres fases, con silbido direccional invertido e IA adaptativa que responde al estilo de combate del jugador.
+- **Progresión y narrativa ambiental:** economía con lochas y devaluación por días, consumibles y recuerdos equipables, bestiario con desbloqueo progresivo, tabla de récords de jefes y visor interactivo de la foto familiar.
+- **Arquitectura modular y verificada:** núcleo C++17 independiente del motor (`src/core/`) con pruebas unitarias (`ctest`), herramienta de diagnóstico (`nightmare58_cli`) y 8 benchmarks de rendimiento en `benchmarks/`.
 
-- Los encabezados se incluyen directamente (`#include <list.hpp>`, `#include <avltree.hpp>`, etc.).
-- Todo vive en el espacio de nombres `Designar` (ej. `Designar::DynArray`, `Designar::HashMap`, `Designar::RankedAVLTree`).
-- **Cero contenedores de la STL** en `src/` (`std::vector`, `std::map`, etc.): únicamente DeSiGNAR.
+---
+
+## Documentación
+
+- [Documento técnico](docs/documento-tecnico.md) — arquitectura, subsistemas, benchmarks y evolución del proyecto
+- [Justificaciones técnicas (`J-001`–`J-024`)](docs/Justificaciones.md) — selección y medición de cada estructura de datos
+- [Lore y narrativa](docs/lore.md) — universo, personajes y arco del Capítulo 1
+- [Guía de desarrollo](docs/guia.md) y [Convenciones](docs/Convenciones.md)
+- [Guía de arte 3D](docs/art_guide.md) y [Guion de apertura](docs/opening.md)
+
+---
+
+## Estructuras de datos con DeSiGNAR
+
+Todas las estructuras de datos del proyecto provienen de **[DeSiGNAR](https://r3mmurd.github.io/DeSiGNAR/)** (C++17), incluida como submódulo de Git en `extern/DeSiGNAR`:
+
+- **Cero contenedores de la STL** en `src/` (`std::vector`, `std::map`, `std::queue`, etc.): cada sistema —árboles de comportamiento, árbol de habilidades, grafo/árbol de zonas, inventario, bestiario (`Trie`), récords de jefes (`RankedAVLTree` + `quicksort`), cola de entradas, economía inflacionaria (`binary_search`), estelas, diálogos y selección adaptativa de ataques (`FixedHeap`)— opera sobre tipos de `Designar`.
+- Los encabezados se incluyen directamente (`#include <mtreenode.hpp>`, `#include <heap.hpp>`, `#include <avltree.hpp>`, etc.) desde `extern/DeSiGNAR`.
 
 ---
 
@@ -28,9 +42,9 @@ Todas las estructuras de datos del proyecto provienen de [DeSiGNAR](https://r3mm
 - **CMake:** 3.20 o superior
 - **Make** (GNU Make) o **Ninja**
 - **Git**
-- **[Godot 4.7.2-stable](https://godotengine.org/download/archive/4.7.2-stable/)** (versión exacta)
+- **[Godot 4.7.2-stable](https://godotengine.org/download/archive/4.7.2-stable/)** *(versión exacta para compatibilidad ABI con `godot-cpp`)*
 
-> Las dependencias `extern/DeSiGNAR` y `extern/godot-cpp` llegan automáticamente al clonar con `--recursive`. No se instalan aparte.
+> Las dependencias `extern/DeSiGNAR` y `extern/godot-cpp` se descargan automáticamente al clonar con `--recursive`. No requieren instalación aparte.
 
 ---
 
@@ -42,7 +56,7 @@ sudo apt install -y build-essential cmake make ninja-build git
 git clone --recursive https://github.com/Vzkey0/Nightmare-58.git
 cd Nightmare-58
 
-# Con Make:
+# Con GNU Make:
 cmake -S . -B build -G "Unix Makefiles"
 cmake --build build -j "$(nproc)"
 
@@ -54,7 +68,7 @@ ctest --test-dir build --output-on-failure
 ./build/nightmare58_cli
 ```
 
-Genera `game/bin/nightmare58.linux.template_debug.x86_64.so`.
+Al finalizar, genera `game/bin/nightmare58.linux.template_debug.x86_64.so`.
 
 ---
 
@@ -67,7 +81,7 @@ Genera `game/bin/nightmare58.linux.template_debug.x86_64.so`.
    pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja make
    ```
 
-3. Clona en una ruta sin espacios ni OneDrive (ej. `C:\Nightmare-58`) y compila:
+3. Clona en una ruta corta sin espacios ni sincronización en la nube (por ejemplo `C:\Nightmare-58`) y compila:
 
    ```bash
    cd /c/
@@ -86,7 +100,7 @@ Genera `game/bin/nightmare58.linux.template_debug.x86_64.so`.
    ./build/nightmare58_cli.exe
    ```
 
-Genera `game/bin/nightmare58.windows.template_debug.x86_64.dll`.
+Al finalizar, genera `game/bin/nightmare58.windows.template_debug.x86_64.dll`.
 
 ---
 
@@ -98,7 +112,7 @@ brew install cmake ninja git
 git clone --recursive https://github.com/Vzkey0/Nightmare-58.git
 cd Nightmare-58
 
-# Con Make:
+# Con GNU Make:
 cmake -S . -B build -G "Unix Makefiles"
 cmake --build build -j "$(sysctl -n hw.ncpu)"
 
@@ -110,9 +124,10 @@ ctest --test-dir build --output-on-failure
 ./build/nightmare58_cli
 ```
 
-Genera `game/bin/nightmare58.macos.template_debug.<arch>.dylib`.
+Al finalizar, genera `game/bin/nightmare58.macos.template_debug.<arch>.dylib`.
 
-> Si clonaste sin `--recursive`, ejecuta: `git submodule update --init --recursive`.
+> Si clonaste sin `--recursive`, inicializa los submódulos con:
+> `git submodule update --init --recursive`
 
 ---
 
@@ -130,28 +145,31 @@ Genera `game/bin/nightmare58.macos.template_debug.<arch>.dylib`.
 
 | Carpeta | Contenido |
 |---|---|
-| `src/core/` | Lógica independiente del motor (IA, economía, progresión, estructuras DeSiGNAR) |
+| `src/core/` | Lógica independiente del motor (IA, combate, economía, progresión y estructuras DeSiGNAR) |
 | `src/game/` | Clases C++ registradas en Godot mediante GDExtension |
 | `tests/` | Pruebas unitarias de `src/core/` (`ctest`) |
-| `benchmarks/` | 8 benchmarks de rendimiento para estructuras DeSiGNAR |
+| `benchmarks/` | 8 benchmarks de rendimiento para estructuras y algoritmos de DeSiGNAR |
 | `game/` | Proyecto de Godot 4.7.2: escenas, modelos `.glb`, audio, fuentes y UI |
 | `art/` | Fuentes `.blend` y scripts de modelado en Blender 5.2 LTS ([guía de arte](docs/art_guide.md)) |
 | `extern/` | Submódulos `DeSiGNAR` y `godot-cpp` |
-| `docs/` | PDD, guía, convenciones, justificaciones (`J-001`–`J-024`) y documento técnico |
+| `docs/` | Documento técnico, justificaciones (`J-001`–`J-024`), lore, guías y convenciones |
 
 ---
 
 ## Flujo de trabajo
 
-`main` ← `development` ← `feature/*`. Cada característica se desarrolla en su propia rama y se integra mediante Pull Request con compilación y pruebas automatizadas en GitHub Actions (Linux, Windows y macOS). No se suben archivos compilados ni ejecutables al repositorio.
+`main` ← `development` ← `feature/*`. Cada característica se desarrolla en su propia rama y se integra mediante Pull Request con compilación y pruebas automatizadas en GitHub Actions (GNU/Linux, Windows y macOS). No se suben binarios compilados al repositorio.
 
 ---
 
 ## Créditos
 
-- **Juan Daniel Mendoza Sánchez** — C.I. V-32.269.271
-- **Juan Enrique Uzcátegui Zambrano** — C.I. V-32.307.834
-- **Jeison David Hernández Peraza** — C.I. V-30.331.825
+### Equipo de desarrollo
+- **Juan Daniel Mendoza Sánchez**
+- **Juan Enrique Uzcátegui Zambrano**
+- **Jeison David Hernández Peraza**
 
-**Docente:** Prof. Alejandro J. Mujica — Programación 3 (Estructuras de Datos), ULA B-2026.  
-**Estructuras de datos:** [DeSiGNAR](https://r3mmurd.github.io/DeSiGNAR/), de Alejandro J. Mujica (licencia MIT).
+### Bibliotecas, motor y recursos
+- **[DeSiGNAR](https://github.com/r3mmurd/DeSiGNAR)** ([documentación](https://r3mmurd.github.io/DeSiGNAR/)) — Biblioteca de estructuras de datos y algoritmos en C++17 creada por **Alejandro J. Mujica** (licencia MIT).
+- **[Godot Engine 4.7.2](https://godotengine.org/)** y **[godot-cpp](https://github.com/godotengine/godot-cpp)** (licencia MIT).
+- **Audio y efectos de sonido:** ver atribuciones completas en [game/audio/CREDITS.md](game/audio/CREDITS.md).
