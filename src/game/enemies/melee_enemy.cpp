@@ -288,6 +288,9 @@ void MeleeEnemy::_physics_process(double delta_time)
     return;
   }
 
+  if (profile.boss && fighting && !health.dead())
+    boss_fight_time += real_delta;
+
   think_time -= delta;
   sight_time -= delta;
   if (!actions.busy() && alert_time <= 0.f && think_time <= 0.f)
@@ -481,6 +484,16 @@ void MeleeEnemy::sense()
   context.can_attack = attack_wait == 0.f && (has_turn || player->attack_turns().available());
 }
 
+void MeleeEnemy::begin_boss_tracking()
+{
+  if (!profile.boss || boss_fight_active || player == nullptr)
+    return;
+  boss_fight_active = true;
+  boss_fight_time = 0.f;
+  boss_start_damage = player->combat_profile_data().damage_taken;
+  boss_start_deaths = player->progress().deaths();
+}
+
 // The first look at the player: a pause to react, or first a warning if it has one.
 void MeleeEnemy::notice()
 {
@@ -488,6 +501,7 @@ void MeleeEnemy::notice()
   think_time = UtilityFunctions::randf_range(REACTION_MIN, REACTION_MAX);
   if (profile.boss)
   {
+    begin_boss_tracking();
     MusicManager::start_boss(this, "res://audio/music/boss_guino.ogg", -6.5f, 0.7f);
     MusicManager::play_sfx(this, "res://audio/sfx/guino_roar.ogg", -1.5f, 0.96f, 1.04f);
     update_boss_hud(false);
@@ -686,6 +700,7 @@ void MeleeEnemy::take_hit(int damage, const Vector3 & attacker, const Vector3 & 
   // Being hit gives the attacker away, wherever it came from.
   if (profile.boss && !fighting)
   {
+    begin_boss_tracking();
     MusicManager::start_boss(this, "res://audio/music/boss_guino.ogg", -6.5f, 0.7f);
     update_boss_hud(false);
     animate_boss_entrance();
@@ -775,12 +790,14 @@ void MeleeEnemy::pay_the_player()
     player->unlock_bestiary(profile.model);
     if (profile.boss)
     {
+      const float fight_sec = MAX(boss_fight_time, 1.f);
+      const int fight_dmg = MAX(0, player->combat_profile_data().damage_taken - boss_start_damage);
       BossRecordsFile::record_victory(
         "Güino",
         player->progress().player_name().c_str(),
-        hud_clock,
-        player->combat_profile_data().damage_taken,
-        player->progress().deaths());
+        fight_sec,
+        fight_dmg,
+        boss_fight_deaths);
       const int gained = player->progress().bounty(profile.reward);
       player->show_tutorial_toast(vformat(String::utf8("¡Güino derrotado! +%d lochas · Inflación frenada en la Avenida"), gained));
     }
@@ -854,6 +871,10 @@ void MeleeEnemy::reset()
   enraged = false;
   if (profile.boss)
   {
+    if (boss_fight_active && player != nullptr && player->progress().deaths() > boss_start_deaths)
+      boss_fight_deaths += (player->progress().deaths() - boss_start_deaths);
+    boss_fight_active = false;
+    boss_fight_time = 0.f;
     if (fury_aura != nullptr)
       fury_aura->set_emitting(false);
     update_boss_hud(false);

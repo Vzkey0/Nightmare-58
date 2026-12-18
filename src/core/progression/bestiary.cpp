@@ -99,36 +99,6 @@ Bestiary::Bestiary()
      "Leyenda del llano que carga los huesos de su padre. Si su silbido suena cerca, está lejos; si casi no se oye, corre.",
      BestiaryCategory::Boss, 1100, 600, 3},
     {"el silbon", "silbon", "jefe", "leyenda", "llano"});
-
-  add_entry(
-    {"chapel", "Capilla", "Avenida / El Llano", "Punto seguro y viaje rápido",
-     "Mientras arda una vela, las criaturas no entran. Descansar recarga el café, pero hace avanzar un día la inflación.",
-     BestiaryCategory::Lore, 0, 0, 4},
-    {"capilla", "altar", "padre", "viaje rapido"});
-
-  add_entry(
-    {"bachaquero", "El Bachaquero", "Avenida Devastada", "Vender coleccionables en días de alta inflación",
-     "Mercader sobreviviente. Sube sus precios un 5 % cada vez que mueres, pero compra recuerdos al valor real del día.",
-     BestiaryCategory::Lore, 0, 0, 4},
-    {"bachaquero", "mercader", "tienda"});
-
-  add_entry(
-    {"locha", "Lochas e Inflación", "Todo el país", "Congelar la zona derrotando a su jefe",
-     "Moneda vieja de cobre que pierde valor por escalones cada día. Derrotar a Güino o a El Silbón detiene la devaluación.",
-     BestiaryCategory::Lore, 0, 0, 4},
-    {"locha", "lochas", "inflacion", "economia"});
-
-  add_entry(
-    {"machete", "Machete y Modo Arrechera", "Equipo del protagonista", "Árbol de habilidades en el Bachaquero",
-     "Hoja oxidada que puedes afilar, untar con grasas elementales, lanzar con G o potenciar con Modo Arrechera (V).",
-     BestiaryCategory::Lore, 0, 0, 4},
-    {"machete", "arrechera", "filo", "grasa"});
-
-  add_entry(
-    {"gaita", "Vinilo de gaita", "Arena de El Llano", "Recuerdo: +15 % recuperación de estamina",
-     "Al derrotar a El Silbón, la música de diciembre vuelve a escucharse a lo lejos sobre el llano.",
-     BestiaryCategory::Lore, 0, 150, 3},
-    {"vinilo", "gaita", "cuatro", "coleccionable"});
 }
 
 int Bestiary::unlock_bit_for(const std::string & key)

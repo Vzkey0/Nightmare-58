@@ -43,6 +43,9 @@ enum class SlashStyle
   LungePierce, // Crossed 3D thrust wave + speed streaks.
 };
 
+// Releases cached VFX texture refs during GDExtension shutdown before RenderingServer exits.
+void clear_cache();
+
 // Expanding textured ground shockwave ring + subtle 3D rim (slams, quakes, screams, enrages).
 void spawn_shockwave(
   godot::Node * anchor,

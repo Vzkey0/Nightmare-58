@@ -612,39 +612,6 @@ void SilbonVictorySequence::build_closure_ui()
     add_child(ui_layer);
   }
 
-  // Subtle cinema letterbox bars framing the victory death beat & monologue, retracting cleanly at Closure.
-  if (top_bar == nullptr && bottom_bar == nullptr)
-  {
-    auto make_bar = [&](float top, float bottom, bool trim_bottom) {
-      ColorRect * bar = memnew(ColorRect);
-      bar->set_anchor_and_offset(SIDE_RIGHT, 1.f, 0.f, true);
-      bar->set_anchor_and_offset(SIDE_BOTTOM, bottom, 0.f, true);
-      bar->set_anchor_and_offset(SIDE_LEFT, 0.f, 0.f, true);
-      bar->set_anchor_and_offset(SIDE_TOP, top, 0.f, true);
-      bar->set_color(Color(0.02f, 0.015f, 0.02f, 0.96f));
-      bar->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-      ColorRect * trim = memnew(ColorRect);
-      trim->set_anchor_and_offset(SIDE_RIGHT, 1.f, 0.f, true);
-      trim->set_anchor_and_offset(SIDE_BOTTOM, trim_bottom ? 1.f : 0.f, trim_bottom ? 0.f : 1.f, true);
-      trim->set_anchor_and_offset(SIDE_LEFT, 0.f, 0.f, true);
-      trim->set_anchor_and_offset(SIDE_TOP, trim_bottom ? 1.f : 0.f, trim_bottom ? -1.f : 0.f, true);
-      trim->set_color(Color(0.95f, 0.72f, 0.30f, 0.24f));
-      trim->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-      bar->add_child(trim);
-      ui_layer->add_child(bar);
-      return bar;
-    };
-    top_bar = make_bar(0.f, 0.f, true);
-    bottom_bar = make_bar(1.f, 1.f, false);
-    Ref<Tween> bar_tween = create_tween()->set_parallel(true);
-    bar_tween->tween_property(top_bar, NodePath("anchor_bottom"), VICTORY_BAR_RATIO, 0.65)
-      ->set_trans(Tween::TRANS_CUBIC)
-      ->set_ease(Tween::EASE_OUT);
-    bar_tween->tween_property(bottom_bar, NodePath("anchor_top"), 1.f - VICTORY_BAR_RATIO, 0.65)
-      ->set_trans(Tween::TRANS_CUBIC)
-      ->set_ease(Tween::EASE_OUT);
-  }
-
   if (closure_sheet != nullptr)
   {
     if (closure_shade != nullptr)

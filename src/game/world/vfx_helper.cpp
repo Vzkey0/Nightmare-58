@@ -75,10 +75,22 @@ const char * texture_path_for(VfxHelper::SpriteKind kind)
 
 constexpr Designar::nat_t SPRITE_KIND_COUNT = 20;
 
+Designar::FixedArray<Ref<Texture2D>> & sprite_cache()
+{
+  static Designar::FixedArray<Ref<Texture2D>> cache(SPRITE_KIND_COUNT);
+  return cache;
+}
+
+Designar::HashMap<std::string, Ref<Texture2D>> & sprite_path_cache()
+{
+  static Designar::HashMap<std::string, Ref<Texture2D>> cache;
+  return cache;
+}
+
 Ref<Texture2D> load_vfx_texture(VfxHelper::SpriteKind kind)
 {
   // J-023: direct O(1) cache indexed by SpriteKind avoids repeated ResourceLoader lookups during combat.
-  static Designar::FixedArray<Ref<Texture2D>> cache(SPRITE_KIND_COUNT);
+  auto & cache = sprite_cache();
   const auto idx = static_cast<Designar::nat_t>(kind);
   if (idx < SPRITE_KIND_COUNT && cache[idx].is_valid())
     return cache[idx];
@@ -95,7 +107,7 @@ Ref<Texture2D> load_vfx_texture(VfxHelper::SpriteKind kind)
 
 Ref<Texture2D> load_vfx_texture(const char * path)
 {
-  static Designar::HashMap<std::string, Ref<Texture2D>> path_cache;
+  auto & path_cache = sprite_path_cache();
   const std::string key(path);
   if (const Ref<Texture2D> * cached = path_cache.search(key))
     if (cached->is_valid())
@@ -1221,4 +1233,12 @@ void VfxHelper::spawn_boss_dust_dissolve(
 
   Ref<SceneTreeTimer> cleanup_timer = host->get_tree()->create_timer(total_life);
   cleanup_timer->connect("timeout", Callable(dust_root, "queue_free"));
+}
+
+void VfxHelper::clear_cache()
+{
+  auto & cache = sprite_cache();
+  for (Designar::nat_t i = 0; i < SPRITE_KIND_COUNT; ++i)
+    cache[i].unref();
+  sprite_path_cache().clear();
 }

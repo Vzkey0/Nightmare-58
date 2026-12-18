@@ -1,5 +1,5 @@
 // J-019: Bestiary prefix search with Designar::Trie<char> vs linear DynArray scan
-// at expected size (10 entries) and 10x scale (100 entries).
+// at expected size (5 creatures) and 20x scale (100 entries).
 #include <iostream>
 #include <string>
 
@@ -78,6 +78,6 @@ static void measure_bestiary(int extra_entries)
 int main()
 {
   measure_bestiary(0);
-  measure_bestiary(90);
+  measure_bestiary(95);
   return 0;
 }

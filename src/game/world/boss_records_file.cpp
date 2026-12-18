@@ -25,7 +25,11 @@ bool BossRecordsFile::read(BossRecords & records)
     }
     const String text = FileAccess::get_file_as_string(RECORDS_PATH);
     if (records.from_text(text.utf8().get_data()))
+    {
+      if (records.deduplicate_by_boss())
+        write(records);
       return true;
+    }
     UtilityFunctions::push_warning("Could not parse boss records file; starting empty.");
     records.clear();
     return false;
@@ -58,7 +62,8 @@ int BossRecordsFile::record_victory(const char * boss_id, const char * player_na
   return N58::safe_call_or("BossRecordsFile::record_victory", -1, [&]() {
     BossRecords records;
     read(records);
-    const int rank = records.add(
+    records.deduplicate_by_boss();
+    const int rank = records.upsert_best(
       boss_id != nullptr ? boss_id : "silbon",
       player_name != nullptr ? player_name : "Sin nombre",
       duration_sec,

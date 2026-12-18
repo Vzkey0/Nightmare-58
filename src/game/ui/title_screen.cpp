@@ -3,6 +3,7 @@
 #include "key_button.hpp"
 #include "game_settings.hpp"
 #include "ui_sounds.hpp"
+#include <game/world/combat_profile_file.hpp>
 #include <game/world/music_manager.hpp>
 #include <game/world/save_file.hpp>
 
@@ -385,6 +386,7 @@ void TitleScreen::on_name_submitted(const String & name)
   UiSounds::play(this, "Accept");
   PlayerProgress fresh;
   fresh.set_player_name(name.strip_edges().utf8().get_data());
+  CombatProfileFile::erase_slot(chosen_slot);
   SaveFile::select(chosen_slot);
   SaveFile::write(fresh);
   enter_game(OPENING_SCENE);

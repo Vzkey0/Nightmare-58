@@ -24,6 +24,7 @@ public:
 
   // Greyed out while its action cannot happen; it still shows which key it would take.
   void set_disabled(bool value);
+  bool is_disabled() const { return disabled; }
 
   // The squash of a pressed key, for presses made from the keyboard too.
   void press();

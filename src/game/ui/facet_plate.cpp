@@ -1,6 +1,7 @@
 #include "facet_plate.hpp"
 #include "ui_palette.hpp"
 
+#include <godot_cpp/classes/font.hpp>
 #include <godot_cpp/classes/geometry2d.hpp>
 #include <godot_cpp/classes/property_tweener.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
@@ -270,7 +271,7 @@ void FacetPlate::paint()
       side->add_theme_color_override("font_color", UiPalette::ON_PAINT);
       side->add_theme_color_override("font_outline_color", UiPalette::INK);
       side->add_theme_color_override("font_shadow_color", Color(0.08f, 0.04f, 0.03f, 0.85f));
-      side->add_theme_constant_override("outline_size", 6);
+      side->add_theme_constant_override("outline_size", 4);
       side->add_theme_constant_override("shadow_offset_x", 2);
       side->add_theme_constant_override("shadow_offset_y", 2);
     }
@@ -339,11 +340,31 @@ void FacetPlate::_draw()
       Facet::panel(*this, clip(shape, Rect2(0.f, 0.f, area.size.x, third)), UiPalette::JACKET_YELLOW, Vector2());
 
       // Draw the 8 five-pointed white stars forming an upward arc centered inside the blue band.
-      const float star_r = CLAMP(third * 0.24f, 2.2f, 4.6f);
+      // On list rows, keep the arc centered in the clear gap between the left and right labels so
+      // long names never cover any of the 8 stars.
+      const float star_r = CLAMP(third * 0.23f, 2.2f, 4.3f);
       const float inner_r = star_r * 0.42f;
-      const float cx = area.size.x * 0.5f;
+      float cx = area.size.x * 0.5f;
+      float arc_half_w = MIN(area.size.x * 0.28f, third * 3.6f);
+      if (label != nullptr && value_label != nullptr)
+      {
+        const Ref<Font> font = label->get_theme_font("font");
+        const int font_size = label->get_theme_font_size("font_size");
+        if (font.is_valid() && font_size > 0)
+        {
+          const float left_w = font->get_string_size(label->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
+          const float right_w = font->get_string_size(value_label->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
+          const float free_left = CANDLE_INDENT + left_w + 14.f;
+          const float free_right = area.size.x - ROW_MARGIN - (right_w > 0.f ? right_w + 14.f : 0.f);
+          const float free_span = free_right - free_left;
+          if (free_span >= 82.f)
+          {
+            cx = (free_left + free_right) * 0.5f;
+            arc_half_w = MIN(free_span * 0.42f, third * 3.5f);
+          }
+        }
+      }
       const float cy_blue = third * 1.5f;
-      const float arc_half_w = MIN(area.size.x * 0.30f, third * 3.8f);
       const float arc_rise = third * 0.22f;
       for (int i = 0; i < VZLA_STARS; ++i)
       {

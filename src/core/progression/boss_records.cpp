@@ -71,6 +71,99 @@ int BossRecords::add(const std::string & boss_id, const std::string & player_nam
   return rank_of(rec);
 }
 
+int BossRecords::upsert_best(const std::string & boss_id, const std::string & player_name,
+                             float duration_sec, int damage_taken, int deaths)
+{
+  const std::string clean_boss = sanitize_token(boss_id, "silbon");
+  BossRecord candidate;
+  candidate.boss_id = clean_boss;
+  candidate.player_name = sanitize_token(player_name, "Sin nombre");
+  candidate.duration_sec = duration_sec > 0.f ? duration_sec : 0.f;
+  candidate.damage_taken = damage_taken > 0 ? damage_taken : 0;
+  candidate.deaths = deaths > 0 ? deaths : 0;
+  candidate.score = compute_score(candidate.duration_sec, candidate.damage_taken, candidate.deaths);
+  candidate.sequence = next_sequence++;
+
+  int existing_idx = -1;
+  for (Designar::nat_t i = 0; i < entries.size(); ++i)
+  {
+    if (entries[i].boss_id == clean_boss)
+    {
+      existing_idx = static_cast<int>(i);
+      break;
+    }
+  }
+
+  if (existing_idx < 0)
+  {
+    entries.append(candidate);
+    ranked_tree.insert(candidate);
+    return rank_of(candidate);
+  }
+
+  const BossRecord & prev = entries[static_cast<Designar::nat_t>(existing_idx)];
+  const bool improved =
+    (candidate.score > prev.score) ||
+    (candidate.score == prev.score && candidate.duration_sec < prev.duration_sec) ||
+    (candidate.score == prev.score && candidate.duration_sec == prev.duration_sec && candidate.damage_taken < prev.damage_taken);
+
+  if (!improved)
+    return rank_of(prev);
+
+  ranked_tree.remove(prev);
+  entries[static_cast<Designar::nat_t>(existing_idx)] = candidate;
+  ranked_tree.insert(candidate);
+  return rank_of(candidate);
+}
+
+bool BossRecords::deduplicate_by_boss()
+{
+  if (entries.size() <= 1)
+    return false;
+
+  BossRecords compacted;
+  bool removed_any = false;
+  for (Designar::nat_t i = 0; i < entries.size(); ++i)
+  {
+    const BossRecord & r = entries[i];
+    int existing_idx = -1;
+    for (Designar::nat_t j = 0; j < compacted.entries.size(); ++j)
+    {
+      if (compacted.entries[j].boss_id == r.boss_id)
+      {
+        existing_idx = static_cast<int>(j);
+        break;
+      }
+    }
+
+    BossRecord copy = r;
+    copy.sequence = compacted.next_sequence++;
+    if (existing_idx < 0)
+    {
+      compacted.entries.append(copy);
+      compacted.ranked_tree.insert(copy);
+      continue;
+    }
+
+    removed_any = true;
+    const BossRecord & prev = compacted.entries[static_cast<Designar::nat_t>(existing_idx)];
+    const bool better =
+      (copy.score > prev.score) ||
+      (copy.score == prev.score && copy.duration_sec < prev.duration_sec) ||
+      (copy.score == prev.score && copy.duration_sec == prev.duration_sec && copy.damage_taken < prev.damage_taken);
+    if (better)
+    {
+      compacted.ranked_tree.remove(prev);
+      compacted.entries[static_cast<Designar::nat_t>(existing_idx)] = copy;
+      compacted.ranked_tree.insert(copy);
+    }
+  }
+
+  if (removed_any)
+    *this = std::move(compacted);
+  return removed_any;
+}
+
 bool BossRecords::kth_best(int zero_based_rank, BossRecord & out) const
 {
   if (zero_based_rank < 0 || static_cast<Designar::nat_t>(zero_based_rank) >= ranked_tree.size())

@@ -155,9 +155,10 @@ flowchart LR
   por ranura (`user://combat_profile_slot_<N>.json`) y refleja una copia en
   `game/combat_profile.json` con contadores, ventana reciente, estilo detectado y bonos de
   El Silbón. Soporta recarga en caliente (`F10`) desde el panel `F9`.
-- **Récords de jefes (`boss_records.txt`):** `BossRecordsFile` persiste las victorias contra
-  Güino y El Silbón con validación estricta en `BossRecords::from_text()` y reconstrucción
-  del `RankedAVLTree` (J-022).
+- **Récords de jefes (`boss_records.txt`):** `BossRecordsFile` persiste la mejor marca única
+  por jefe (Güino y El Silbón) mediante `upsert_best()` y `deduplicate_by_boss()`, midiendo
+  tiempo, daño recibido y muertes reales de cada combate, con validación estricta en
+  `BossRecords::from_text()` y reconstrucción del `RankedAVLTree` (J-022).
 - **Opciones (`settings.cfg`):** volumen, sensibilidad y preferencia de guía, independientes
   de las ranuras de partida.
 
@@ -189,8 +190,8 @@ archivos dañados se descartan sin mutar el estado en memoria (§3.3). Seguridad
 | `ai/enemy_actions`, `attack_turns` | Tabla de ventanas de impacto de todos los enemigos y control de máximo 2 atacantes simultáneos (J-006) |
 | `player/player_actions`, `rage`, `thrown_weapon` | Búfer `FixedQueue` (J-004), combo `FixedArray` (3, J-024), i-frames, estamina, Modo Arrechera y vuelo/rebote del machete |
 | `progression/player_progress` | Lochas, inflación (`binary_search` J-015), recargo del Bachaquero, recuperación al morir, `DynBitSet` (J-012) y serialización |
-| `progression/bestiary` | Catálogo de 10 fichas indexado en `Trie<char>` + `HashMap` (J-019), ordenamiento multi-criterio (`Dificultad`, `Zona`, `Descubiertos`, `A-Z`) y bits de desbloqueo por bestia |
-| `progression/boss_records` | Historial de victorias con `RankedAVLTree` (`rank_of`, `kth_best` en `O(lg n)`) y `quicksort` (J-022) |
+| `progression/bestiary` | Catálogo de 5 criaturas indexado en `Trie<char>` + `HashMap` (J-019), ordenamiento multi-criterio (`Dificultad`, `Zona`, `Descubiertos`, `A-Z`) y bits de desbloqueo por bestia |
+| `progression/boss_records` | Tabla de récords por jefe con `RankedAVLTree` (`rank_of`, `kth_best` en `O(lg n)`), `upsert_best()` / `deduplicate_by_boss()` y `quicksort` (J-022) |
 | `progression/*` (resto) | `item_catalog` (J-007), `inventory` (J-008/J-009), `loot_table` (J-010), `quick_slots` (J-013), `skill_tree` / `machete_skills` / `player_stats` (J-001) |
 | `world/world_tree` | Jerarquía capítulo → regiones → capillas en `MTreeNode` (J-020) para viaje rápido con poda de zonas bloqueadas |
 | `combat/*`, `ui/menu_stack` | `health`, `health_trail`, `stamina`, `status_effects` (`SLList` J-016), `lock_on` (`insertion_sort` J-018), `distance`, `menu_stack` (`FixedStack` 8, J-014) |
@@ -204,7 +205,7 @@ archivos dañados se descartan sin mutar el estado en memoria (§3.3). Seguridad
 | `enemies/` | `CombatTarget` → `MeleeEnemy` → `SkeletonEnemy`, `RatEnemy`, `DogEnemy`, `GuinoEnemy` (minijefe con recompensa de 400 lochas, Hallaca y +1 Café permanente o Agua bendita); `SilbonEnemy` (jefe adaptativo de 3 fases con `SilbonAI`, extracción de respaldos del heap y señal `defeated`), `BoneProjectile`, `TrainingDummy` |
 | `npcs/` | `DialogueNpc` (El Padre en la capilla) y `Merchant` (El Bachaquero con introducción y tienda) |
 | `weapons/` | `ThrownMachete` y `WeaponTrail` (`FixedDeque` de 20 muestras, J-023) |
-| `world/` | `Chapel`, `ShortcutGate`, `LevelTransition`, `BossArenaTrigger` (cinemática limpia de entrada con silencio, silbido y tarjeta de título), `SilbonVictorySequence` (amanecer, gaita/cuatro, monólogo, foto familiar y hoja final), `MusicManager` (`HashMap` caché J-023), `VfxHelper` (`FixedArray`/`HashMap` J-023), `LootPickup`, `LostLochas`, `OpeningCutscene`; `save_file`, `combat_profile_file`, `boss_records_file` |
+| `world/` | `Chapel`, `ShortcutGate`, `LevelTransition`, `BossArenaTrigger` (cinemática limpia de entrada con silencio, silbido y tarjeta de título), `SilbonVictorySequence` (amanecer, gaita/cuatro, monólogo, foto familiar y hoja final), `MusicManager` (`HashMap` caché J-023), `VfxHelper` (`FixedArray`/`HashMap` J-023 con liberación en `terminate()`), `LootPickup`, `LostLochas`, `OpeningCutscene`; `save_file`, `combat_profile_file`, `boss_records_file` |
 | `ui/` | `TitleScreen`, `GameMenu` (capilla, inventario, pausa, bestiario desbloqueable y ordenable, récords limpios, opciones, tienda del Bachaquero con detalle en vivo y visor interactivo de la Foto familiar), `DialogueBox` (`DynQueue` J-023), `TutorialOverlay` (placas reales `Enter` / `H`), `CombatProfileOverlay` (`F9`/`F10`), `SkillTreeView`, `StatBar`, `ItemSlot`, `FacetPlate` (bandera de Venezuela en `STYLE_SELECTED` y filas oscuras `STYLE_LOCKED`), `KeyButton`, `game_settings`, `ui_sounds` |
 | `debug/` | `DesignarCheck` (verificación rápida de enlace con DeSiGNAR) |
 
@@ -259,10 +260,11 @@ flowchart LR
 - **Tutorial (`TutorialOverlay`):** 3 tarjetas progresivas que avanzan exclusivamente con
   **`Enter`** (sin `Tab`) y se ocultan o abren controles con **`H`**, ambos presentados como
   placas `KeyButton` reales y legibles.
-- **Bestiario y Récords (`GameMenu`):** el Bestiario desbloquea cada criatura al derrotarla
-  (mostrando `???` en botón oscuro antes de vencerla) y permite ordenar por *Dificultad*,
-  *Zona*, *Descubiertos* o *A-Z* desde el botón inferior `R` (teclado o clic) con scroll.
-  Récords presenta marcas limpias por jefe y estadísticas (sin nombre de usuario).
+- **Bestiario y Récords (`GameMenu`):** el Bestiario agrupa exclusivamente las 5 criaturas
+  combatibles del Capítulo 1, desbloqueando cada una al derrotarla (`???` en botón oscuro antes
+  de vencerla) y permitiendo ordenar por *Dificultad*, *Zona*, *Descubiertos* o *A-Z* desde `R`.
+  Récords mantiene una única mejor marca por jefe con estadísticas reales del combate (sin
+  duplicados ni nombre de usuario).
 - **Tienda del Bachaquero:** actualizar la selección por ratón o teclado actualiza al instante
   el nombre, la descripción, la cantidad en bolso y las lochas faltantes antes de comprar.
 - **Visor de Foto familiar:** modal centrado con marco de papel vintage, ilustración de la

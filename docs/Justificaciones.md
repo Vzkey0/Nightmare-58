@@ -465,7 +465,7 @@ implementarse.
 - **Estado:** Aceptada
 - **Código:** `src/core/progression/bestiary.hpp`, `src/core/progression/bestiary.cpp` (`Bestiary::prefix_trie`, `Bestiary::sorted`), `PlayerController::unlock_bestiary` y pantalla `MenuScreen::Bestiary` en `src/game/ui/game_menu.cpp`
 - **Crítico:** No. Corre únicamente al abrir o reordenar el menú Bestiario (con el juego en pausa) o en consultas de prefijo desde el núcleo
-- **Datos:** 10 entradas en el capítulo 1 (5 criaturas desbloqueables al derrotarlas + 5 relatos de lore con alias normalizados sin tildes); se midió con 10 y 100 entradas (10×)
+- **Datos:** 5 criaturas combatibles en el capítulo 1 (*Esqueleto de la Avenida*, *Rata gigante*, *Perro callejero*, *Güino* y *El Silbón*, con alias normalizados sin tildes); se midió en escala base y escalando hasta 100 entradas (20×)
 - **Operaciones:** indexar términos normalizados y validar prefijos en `O(L)` con `Designar::Trie<char>` + `HashMap` en el núcleo, consultar bits de desbloqueo en `DynBitSet` (`O(1)`, J-012) y ordenar la vista visible en UI con `Designar::quicksort` por *Dificultad*, *Zona*, *Descubiertos* o *A-Z* (`O(n lg n)`)
 - **Elegida:** `Designar::Trie<char>` + `HashMap<std::string, Designar::DynArray<int>>` para la indexación y búsqueda por prefijo en `src/core/`, combinado con `Designar::quicksort` y bits 230–234 del `DynBitSet` para ofrecer en interfaz un bestiario desbloqueable y ordenable sin exponer jerga técnica al jugador
 - **Descartadas:** recorrido lineal sobre un `DynArray` de nombres (`O(n · L)`): ganó con 10 entradas por menor constante, pero creció ~5,7× al pasar a 100 entradas y perdió frente al `Trie`; mantener un campo de texto técnico ("Trie") en la UI resultó menos útil en juego que ordenar por dificultad, zona o criaturas descubiertas
@@ -507,7 +507,7 @@ implementarse.
 - **Estado:** Aceptada
 - **Código:** `src/core/progression/boss_records.hpp`, `src/core/progression/boss_records.cpp` (`BossRecords`), `src/game/world/boss_records_file.cpp` y pantalla `MenuScreen::Records` en `src/game/ui/game_menu.cpp`
 - **Crítico:** No. Corre al derrotar a un jefe (Güino o El Silbón) y al abrir o cambiar el orden en la pantalla de Récords
-- **Datos:** historial persistido de victorias por jefe; se midió con 20 y 200 registros (10×)
+- **Datos:** mejor marca única persistida por jefe en juego (`upsert_best` / `deduplicate_by_boss` con tiempo, daño recibido y muertes reales del combate); la estructura soporta además historial multi-registro y se midió con 20 y 200 registros (10×)
 - **Operaciones:** registrar una marca y consultar su posición global `#k de N` y el `k`-ésimo mejor intento (`O(lg n)`), y reordenar la tabla completa por puntaje, tiempo o menor daño recibido (`O(n lg n)`)
 - **Elegida:** `Designar::RankedAVLTree<BossRecord, HigherBossScore>` para estadísticas de orden (`position()` y `select()` en `O(lg n)` garantizado) + `Designar::quicksort` para las vistas multi-criterio donde cada registro lleva desempate único (`sequence`) y la estabilidad no es necesaria
 - **Descartadas:** `merge_sort` (necesita memoria auxiliar `O(n)` y fue ~2× más lento con 200 registros) y `heap_sort` (fue ~2,1× más lento en ambos tamaños). Ordenar el arreglo completo solo para consultar el rango global `#k` costó > 400× más que `RankedAVLTree::position()`
