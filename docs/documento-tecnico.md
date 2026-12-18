@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Autores** | Juan Daniel Mendoza Sánchez, Juan Enrique Uzcátegui Zambrano, Jeison David Hernández Peraza |
-| **Estado** | Versión 1.0 — Capítulo 1 jugable |
+| **Estado** | Capítulo 1 jugable — Entrega final |
 | **Versión** | 1.5, 2026-12-18 (ver [historial](#c-historial-de-versiones)) |
 | **Relacionados** | [Convenciones](Convenciones.md) (estándares de código), [Justificaciones](Justificaciones.md) (por qué cada estructura), [lore](lore.md), [guía de arte](art_guide.md), [apertura](opening.md), [guía de desarrollo](guia.md) |
 
