@@ -61,7 +61,7 @@ submódulo de git en `extern/DeSiGNAR`, así que no hay que instalarla aparte.
    cd Nightmare-58
    cmake -S . -B build -G Ninja
    cmake --build build
-   ./build/Nightmare58.exe
+   ./build/nightmare58_cli.exe
    ```
 
 ## Compilar en Linux (Ubuntu/Debian)
@@ -73,7 +73,7 @@ git clone --recursive https://github.com/Vzkey0/Nightmare-58.git
 cd Nightmare-58
 cmake -S . -B build -G Ninja
 cmake --build build
-./build/Nightmare58
+./build/nightmare58_cli
 ```
 
 Si ya clonaste sin `--recursive`: `git submodule update --init --recursive`.

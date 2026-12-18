@@ -1968,7 +1968,13 @@ static void test_world_tree_zones()
 static void test_bestiary_trie_prefix_search()
 {
   const Bestiary & bestiary = Bestiary::catalog();
-  assert(bestiary.size() >= 10);
+  assert(bestiary.size() == 5);
+  assert(bestiary.beast_count() == 5);
+
+  // Non-creature lore entries must not appear in the bestiary.
+  assert(!bestiary.has_exact("capilla"));
+  assert(!bestiary.has_exact("vinilo"));
+  assert(!bestiary.has_exact("bachaquero"));
 
   // Accent and case folding works seamlessly.
   assert(Bestiary::normalize("El Silbón") == "el silbon");
@@ -1992,22 +1998,26 @@ static void test_bestiary_trie_prefix_search()
   const Designar::DynArray<int> none_hits = bestiary.search_prefix("xyz");
   assert(none_hits.is_empty());
 
-  // New sorting & beast unlock metadata.
-  assert(bestiary.beast_count() == 5);
+  // Sorting & beast unlock metadata.
   assert(Bestiary::unlock_bit_for("skeleton") >= 230);
+  assert(Bestiary::unlock_bit_for("rat") >= 230);
+  assert(Bestiary::unlock_bit_for("dog") >= 230);
+  assert(Bestiary::unlock_bit_for("guino") >= 230);
   assert(Bestiary::unlock_bit_for("silbon") >= 230);
   assert(Bestiary::unlock_bit_for("chapel") == -1);
   Designar::DynArray<bool> unlocked;
   for (int i = 0; i < bestiary.size(); ++i)
-    unlocked.append(std::string(bestiary[i].key) == "guino" || !bestiary.is_beast(i));
+    unlocked.append(std::string(bestiary[i].key) == "guino");
   const Designar::DynArray<int> by_diff = bestiary.sorted(BestiarySort::Difficulty, unlocked);
-  assert(static_cast<int>(by_diff.size()) == bestiary.size());
+  assert(static_cast<int>(by_diff.size()) == 5);
   assert(std::string(bestiary[by_diff[0]].key) == "silbon");
   assert(std::string(bestiary[by_diff[1]].key) == "guino");
   const Designar::DynArray<int> by_zone = bestiary.sorted(BestiarySort::Zone, unlocked);
   assert(std::string(bestiary[by_zone[0]].key) == "skeleton");
   const Designar::DynArray<int> by_unlocked = bestiary.sorted(BestiarySort::Unlocked, unlocked);
   assert(std::string(bestiary[by_unlocked[0]].key) == "guino");
+  const Designar::DynArray<int> by_name = bestiary.sorted(BestiarySort::Name, unlocked);
+  assert(std::string(bestiary[by_name[0]].key) == "guino");
 }
 
 static void test_boss_records_quicksort_and_ranked_avl()
@@ -2049,6 +2059,38 @@ static void test_boss_records_quicksort_and_ranked_avl()
   assert(loaded_best.player_name == "Luis");
   assert(!loaded.from_text("garbage_header 99\nbroken"));
   assert(loaded.count() == 3); // Unchanged on corrupted input.
+
+  // Deduplication keeps exactly one best record per boss_id (no repeated bosses).
+  assert(loaded.deduplicate_by_boss());
+  assert(loaded.count() == 2);
+  assert(!loaded.deduplicate_by_boss()); // Already compacted.
+  BossRecord top_after_dedup;
+  assert(loaded.kth_best(0, top_after_dedup));
+  assert(top_after_dedup.boss_id == "El Silbón");
+  assert(top_after_dedup.player_name == "Luis");
+
+  // upsert_best never duplicates bosses and only replaces when a run beats the stored mark.
+  BossRecords unique;
+  unique.upsert_best("Güino", "P1", 90.f, 60, 0);
+  unique.upsert_best("Güino", "P2", 140.f, 200, 1); // Worse -> must not replace or duplicate.
+  assert(unique.count() == 1);
+  BossRecord guino_best;
+  assert(unique.kth_best(0, guino_best));
+  assert(guino_best.duration_sec == 90.f);
+
+  unique.upsert_best("Güino", "P3", 45.f, 0, 0); // Better -> replaces cleanly in RankedAVLTree.
+  assert(unique.count() == 1);
+  assert(unique.kth_best(0, guino_best));
+  assert(guino_best.duration_sec == 45.f && guino_best.damage_taken == 0);
+
+  unique.upsert_best("El Silbón", "P3", 110.f, 40, 0);
+  assert(unique.count() == 2);
+  const Designar::DynArray<BossRecord> ordered = unique.sorted(RecordSort::Score);
+  assert(ordered.size() == 2);
+  assert(ordered[0].boss_id == "Güino");
+  assert(ordered[1].boss_id == "El Silbón");
+  assert(unique.rank_of(ordered[0]) == 1);
+  assert(unique.rank_of(ordered[1]) == 2);
 }
 
 static void test_defensive_guards()

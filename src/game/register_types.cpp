@@ -38,6 +38,7 @@
 #include <game/world/music_manager.hpp>
 #include <game/world/opening_cutscene.hpp>
 #include <game/world/silbon_victory_sequence.hpp>
+#include <game/world/vfx_helper.hpp>
 
 using namespace godot;
 
@@ -84,7 +85,11 @@ static void initialize(ModuleInitializationLevel level)
   }
 }
 
-static void terminate(ModuleInitializationLevel) {}
+static void terminate(ModuleInitializationLevel level)
+{
+  if (level == MODULE_INITIALIZATION_LEVEL_SCENE)
+    VfxHelper::clear_cache();
+}
 
 extern "C" GDExtensionBool GDE_EXPORT nightmare58_init(
   GDExtensionInterfaceGetProcAddress get_proc_address,

@@ -61,6 +61,7 @@ private:
   void think();
   void sense();
   void notice();
+  void begin_boss_tracking();
   void start_enrage();
   void start_attack(EnemyAction action);
   void end_attack();
@@ -131,6 +132,11 @@ private:
   bool cinematic_pose_active = false;
   float eye_override_energy = 9.5f;
   float hud_clock = 0.f;
+  float boss_fight_time = 0.f;
+  int boss_start_damage = 0;
+  int boss_start_deaths = 0;
+  int boss_fight_deaths = 0;
+  bool boss_fight_active = false;
   int struck_window = -1;
   int player_respawns = 0;
 

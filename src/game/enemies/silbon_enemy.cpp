@@ -321,6 +321,8 @@ void SilbonEnemy::_physics_process(double delta_time)
   circle_time -= delta;
   if (fighting && !health.dead())
   {
+    if (!cinematic_pose_active)
+      boss_fight_time += real_delta;
     adapt_sync_timer += real_delta;
     if (adapt_sync_timer >= 4.f)
     {
@@ -588,6 +590,16 @@ void SilbonEnemy::set_cinematic_eye_flare(bool active, float energy)
     eyes->set_emission_energy_multiplier(energy);
 }
 
+void SilbonEnemy::begin_boss_tracking()
+{
+  if (boss_fight_active || player == nullptr)
+    return;
+  boss_fight_active = true;
+  boss_fight_time = 0.f;
+  boss_start_damage = player->combat_profile_data().damage_taken;
+  boss_start_deaths = player->progress().deaths();
+}
+
 void SilbonEnemy::start_battle_from_intro(bool music_already_started, bool skipped)
 {
   if (health.dead() || player == nullptr || player->is_dead())
@@ -598,6 +610,7 @@ void SilbonEnemy::start_battle_from_intro(bool music_already_started, bool skipp
   triggered = true;
   aware = true;
   fighting = true;
+  begin_boss_tracking();
   const Vector3 here = get_global_position();
   const Vector3 target = player->get_global_position();
   to_player = target - here;
@@ -637,6 +650,7 @@ void SilbonEnemy::notice()
   triggered = true;
   aware = true;
   fighting = true;
+  begin_boss_tracking();
   adapt_sync_timer = 0.f;
   sync_adaptive_profile();
   if (player != nullptr)
@@ -1053,6 +1067,7 @@ void SilbonEnemy::take_hit(int damage, const Vector3 & attacker, const Vector3 &
   triggered = true;
   aware = true;
   fighting = true;
+  begin_boss_tracking();
   lost_time = 0.f;
   last_seen = attacker;
   to_player = attacker - get_global_position();
@@ -1124,12 +1139,14 @@ void SilbonEnemy::pay_the_player()
 {
   player->earn(SILBON_REWARD);
   player->unlock_bestiary("silbon");
+  const float fight_sec = MAX(boss_fight_time, 1.f);
+  const int fight_dmg = MAX(0, player->combat_profile_data().damage_taken - boss_start_damage);
   BossRecordsFile::record_victory(
     "El Silbón",
     player->progress().player_name().c_str(),
-    hud_clock,
-    player->combat_profile_data().damage_taken,
-    player->progress().deaths());
+    fight_sec,
+    fight_dmg,
+    boss_fight_deaths);
 
   // El Silbón always yields the gaita vinyl (the music he stole); the mother's photo awaits ahead.
   const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load("res://scenes/world/loot_pickup.tscn");
@@ -1182,6 +1199,10 @@ void SilbonEnemy::reset()
   aware = false;
   sees_target = false;
   fighting = false;
+  if (boss_fight_active && player != nullptr && player->progress().deaths() > boss_start_deaths)
+    boss_fight_deaths += (player->progress().deaths() - boss_start_deaths);
+  boss_fight_active = false;
+  boss_fight_time = 0.f;
   cinematic_pose_active = false;
   eye_override = false;
   enrage_roared = false;

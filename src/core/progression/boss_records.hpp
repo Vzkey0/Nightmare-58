@@ -46,6 +46,15 @@ public:
   int add(const std::string & boss_id, const std::string & player_name,
           float duration_sec, int damage_taken, int deaths);
 
+  // Keeps only the single best record per boss_id (replacing only when the new run improves the mark).
+  // Returns the 1-based global rank of the stored record for that boss.
+  int upsert_best(const std::string & boss_id, const std::string & player_name,
+                  float duration_sec, int damage_taken, int deaths);
+
+  // Compacts any duplicate entries for the same boss_id, retaining the best mark per boss.
+  // Returns true if one or more duplicate rows were removed.
+  bool deduplicate_by_boss();
+
   // O(lg n) order-statistic access via Designar::RankedAVLTree::select.
   bool kth_best(int zero_based_rank, BossRecord & out) const;
   int rank_of(const BossRecord & record) const;

@@ -548,8 +548,13 @@ bool GameMenu::handle_mouse(const Ref<InputEvent> & event)
     move_row(entry - menu.cursor());
   const bool over_tree_action = tree_screen() && rows->get_child_count() > 0 &&
                                 Object::cast_to<Control>(rows->get_child(0))->get_global_rect().has_point(at);
+  const bool over_hint = hints->is_visible() && !hints->is_disabled() &&
+                         hints->get_global_transform().xform(hints->plate_rect()).has_point(at);
+  const bool over_back = hint_back->is_visible() &&
+                         hint_back->get_global_transform().xform(hint_back->plate_rect()).has_point(at);
   // A hand over anything that answers a click, as on any other button.
-  Input::get_singleton()->set_default_cursor_shape(entry != NO_ENTRY || over_tree_action ? Input::CURSOR_POINTING_HAND : Input::CURSOR_ARROW);
+  Input::get_singleton()->set_default_cursor_shape(
+    (entry != NO_ENTRY || over_tree_action || over_hint || over_back) ? Input::CURSOR_POINTING_HAND : Input::CURSOR_ARROW);
 
   const InputEventMouseButton * button = Object::cast_to<InputEventMouseButton>(*event);
   if (button == nullptr || !button->is_pressed())
@@ -1154,12 +1159,10 @@ void GameMenu::show_bestiary()
 
   title->set_text("Bestiario");
   subtitle->set_text(vformat(
-    text("Orden: %s  ·  Bestias: %d/%d  ·  %d/%d"),
+    text("Orden: %s  ·  Descubiertas: %d/%d"),
     text(BESTIARY_SORT_NAMES[static_cast<int>(bestiary_sort)]),
     unlocked_beasts,
-    bestiary.beast_count(),
-    menu.cursor() + 1,
-    total));
+    bestiary.beast_count()));
 
   const int visible_end = MIN(total, bestiary_scroll + BESTIARY_MAX_VISIBLE);
   for (int i = bestiary_scroll; i < visible_end; ++i)
@@ -1637,7 +1640,7 @@ void GameMenu::build_photo_viewer()
 
   photo_overlay = memnew(Control);
   photo_overlay->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-  photo_overlay->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+  photo_overlay->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
   photo_overlay->set_visible(false);
   add_child(photo_overlay);
 

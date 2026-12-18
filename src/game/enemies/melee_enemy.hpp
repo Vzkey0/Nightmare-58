@@ -84,6 +84,7 @@ private:
   void wander();
   void sense();
   void notice();
+  void begin_boss_tracking();
   void enrage();
   void update_boss_hud(bool animate);
   void animate_boss_entrance();
@@ -156,6 +157,11 @@ private:
   bool wandering = false;
   bool enraged = false;
   float hud_clock = 0.f;
+  float boss_fight_time = 0.f;
+  int boss_start_damage = 0;
+  int boss_start_deaths = 0;
+  int boss_fight_deaths = 0;
+  bool boss_fight_active = false;
   float death_timer = 0.f;
   int struck_window = -1; // The blow of the current attack that already hit.
   int player_respawns = 0;
