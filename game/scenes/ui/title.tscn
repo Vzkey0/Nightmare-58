@@ -158,9 +158,9 @@ vertical_alignment = 1
 [node name="Logo" type="Label" parent="Ui/Screen/Stage/Sheet"]
 layout_mode = 0
 offset_left = 20.0
-offset_top = 34.0
+offset_top = 0.0
 offset_right = 620.0
-offset_bottom = 214.0
+offset_bottom = 180.0
 theme_type_variation = &"TitleLabel"
 theme_override_colors/font_color = Color(0.78, 0.14, 0.13, 1)
 theme_override_colors/font_shadow_color = Color(0.15, 0.09, 0.07, 1)
