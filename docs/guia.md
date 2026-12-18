@@ -45,7 +45,7 @@ descarga con `--recursive`. No se instalan aparte y no se modifican.
 3. Instala las herramientas:
 
    ```bash
-   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-github-cli
+   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-github-cli make
    ```
 
 En Windows, todos los comandos de esta guía se ejecutan en **MSYS2 UCRT64**.
@@ -57,7 +57,7 @@ sudo apt update
 ```
 
 ```bash
-sudo apt install -y build-essential cmake ninja-build git gh
+sudo apt install -y build-essential cmake make ninja-build python3 git gh
 ```
 
 ### macOS
@@ -67,7 +67,7 @@ xcode-select --install
 ```
 
 ```bash
-brew install cmake ninja git gh
+brew install cmake ninja python3 git gh
 ```
 
 ## 2. Configurar Git (una sola vez)
