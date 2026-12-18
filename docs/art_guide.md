@@ -454,8 +454,8 @@ con balcones, casas de ladrillo con escaleras, comercios cerrados, hiedra densa,
 autobús y carros abandonados, postes con cables caídos, charcos, escombros detrás del
 inicio, torre escalonada y el Ávila al fondo.
 
-**Recorrido:** toda la zona cuenta con arte 3D (incluidos El Padre y El Bachaquero). Los marcadores auxiliares de referencia viven en
-[avenue_markers.tscn](../game/scenes/avenue_markers.tscn).
+**Recorrido:** toda la zona cuenta con arte 3D (incluidos El Padre y El Bachaquero) y su distribución
+vive en [avenue.tscn](../game/scenes/levels/avenue.tscn).
 
 | Tramo | Dónde (x, z en Godot) | Qué hay |
 |---|---|---|
@@ -480,7 +480,7 @@ blender --background --python art/environments/build_route.py
 ```
 
 Los objetos terminados en `-colonly` son las colisiones: una malla por tramo. La escena
-[avenue.tscn](../game/scenes/avenue.tscn) añade cielo, niebla, luz de tormenta, reflejos y lluvia.
+[avenue.tscn](../game/scenes/levels/avenue.tscn) añade cielo, niebla, luz de tormenta, reflejos y lluvia.
 `route.glb` usa el mismo `avenue_import.gd` que la avenida, así que su fondo (`backdrop_square`) no
 proyecta sombra y el resto la proyecta por las dos caras.
 
