@@ -24,14 +24,16 @@ public:
   bool remove(ItemId item, int amount = 1);
   void set(ItemId item, int amount);
   void restore(ItemId item, int amount, int order); // For a loaded game.
-  int count(ItemId item) const { return counts[item]; }
-  int order(ItemId item) const { return orders[item]; }
+  int count(ItemId item) const { return valid(item) ? counts[static_cast<Designar::nat_t>(item)] : 0; }
+  int order(ItemId item) const { return valid(item) ? orders[static_cast<Designar::nat_t>(item)] : 0; }
   bool is_empty() const;
 
   // Rebuilt on each call: only a menu asks, and only when it changes.
   Designar::DynArray<ItemStack> sorted(InventorySort mode) const;
 
 private:
+  bool valid(ItemId item) const { return item >= 0 && static_cast<Designar::nat_t>(item) < counts.size(); }
+
   // J-008: an ItemId is an index, so adding and asking never search.
   Designar::DynArray<int> counts;
   Designar::DynArray<int> orders;

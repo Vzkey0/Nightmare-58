@@ -1,4 +1,6 @@
 build/
+build-*/
+entrega/
 *.exe
 *.o
 *.obj
@@ -10,4 +12,5 @@ build/
 .godot/
 *.dylib
 *.blend[0-9]*
-__pycache__/
+game/combat_profile.json
+trash_backup/

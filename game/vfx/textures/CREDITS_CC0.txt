@@ -1,0 +1,14 @@
+Nightmare 58 — Curated CC0 VFX Textures
+All textures in this directory are derived from CC0 1.0 Public Domain assets
+hosted on OpenGameArt.org and converted to tintable white-on-transparent RGBA masks:
+
+1. Kenney Particle Pack (CC0 1.0) — https://opengameart.org/content/particle-pack-80-sprites
+   (slash_arc, slash_wide, claw_rake, ring_sharp, ring_glow, ring_soft, twirl_vortex,
+    magic_seal, ritual_ring, scorch_impact, smoke_wisp, smoke_ring, flame_wisp,
+    flame_burst, spark_bolt, spark_hit, flare_star, soft_glow, trace_streak)
+
+2. Kenney Smoke Particle Assets (CC0 1.0) — https://opengameart.org/content/smoke-particle-assets
+   (smoke_puff)
+
+3. Cethiel Weapon Slash Effect (CC0 1.0) — https://opengameart.org/content/weapon-slash-effect
+   (slash_strip, pierce_strip — 6-frame horizontal flipbooks)

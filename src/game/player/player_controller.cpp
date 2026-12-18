@@ -1,168 +1,9 @@
-#include "player_controller.hpp"
-#include <game/enemies/combat_target.hpp>
-#include <game/ui/game_menu.hpp>
-#include <game/ui/stat_bar.hpp>
-#include <game/weapons/weapon_trail.hpp>
-#include <game/world/chapel.hpp>
-#include <game/world/lost_lochas.hpp>
-#include <game/world/merchant.hpp>
-#include <game/weapons/thrown_machete.hpp>
-#include <game/ui/game_settings.hpp>
-#include <game/ui/item_slot.hpp>
-#include <game/world/save_file.hpp>
-
-#include <godot_cpp/classes/animation_library.hpp>
-#include <godot_cpp/classes/engine.hpp>
-#include <godot_cpp/classes/input.hpp>
-#include <godot_cpp/classes/input_event_mouse_motion.hpp>
-#include <godot_cpp/classes/physics_direct_space_state3d.hpp>
-#include <godot_cpp/classes/packed_scene.hpp>
-#include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
-#include <godot_cpp/classes/resource_loader.hpp>
-#include <godot_cpp/classes/scene_tree.hpp>
-#include <godot_cpp/classes/scene_tree_timer.hpp>
-#include <godot_cpp/classes/skeleton3d.hpp>
-#include <godot_cpp/classes/viewport.hpp>
-#include <godot_cpp/classes/time.hpp>
-#include <godot_cpp/classes/world3d.hpp>
-#include <godot_cpp/core/class_db.hpp>
-#include <godot_cpp/core/math.hpp>
-#include <godot_cpp/variant/utility_functions.hpp>
+#include "player_internal.hpp"
 
 using namespace godot;
+using namespace PlayerInternal;
 
-namespace
-{
-const Vector3 UP(0, 1, 0);
-const Vector3 MODEL_FORWARD(0, 0, 1);
-const Vector3 MODEL_RIGHT(1, 0, 0);
-constexpr float PI = static_cast<float>(Math::PI);
-
-constexpr float GRAVITY = 18.f;
-constexpr float JUMP_SPEED = 6.3f; // About 1.1 m high.
-constexpr float AIR_CONTROL = 6.f;
-constexpr float COYOTE_TIME = 0.1f;
-constexpr float LAND_TIME = 0.4f;
-constexpr float SPRINT_SPEED = 6.8f; // Must match the sprint clip in animate_protagonist.py.
-constexpr float WALK_SPEED = 1.9f;   // Same, for the walk clip.
-constexpr float ACCELERATION = 20.f;
-constexpr float DECELERATION = 26.f;
-constexpr float RUN_THRESHOLD = 0.4f;
-constexpr float MIN_STRIDE_SPEED = 0.55f;
-constexpr float MAX_WALK_STRIDE = 1.7f; // A half push walks faster than the clip's own speed.
-constexpr float MIN_PUSH = 0.1f;
-constexpr float FULL_PUSH = 0.7f;   // Below this, a stick walks instead of running.
-constexpr float BRAKE_SPEED = 0.6f; // Share of the run speed that needs a stop or a turn clip.
-constexpr float REVERSE_DOT = -0.3f;
-constexpr float ITEM_WALK_SPEED = 1.f; // A slow shuffle while drinking or using any item.
-constexpr float WALK_SLIDE_ANGLE = 0.26f; // Godot's default.
-constexpr float ATTACK_SLIDE_ANGLE = 1.2f; // An attack's step stops at a target instead of rounding it.
-
-constexpr float TURN_RATE = 11.f;
-constexpr float ACTION_TURN_RATE = 34.f;
-constexpr float ACTION_TURN_TIME = 0.12f;
-constexpr float LEAN_PER_TURN = 0.05f;
-constexpr float TILT_PER_ACCELERATION = 0.012f;
-constexpr float MAX_LEAN = 0.14f;
-constexpr float LEAN_RATE = 9.f;
-
-constexpr float BLEND_TO_RUN = 0.15f;
-constexpr float BLEND_TO_IDLE = 0.24f;
-constexpr float BLEND_TO_DODGE = 0.05f;
-constexpr float BLEND_TO_ATTACK = 0.09f;
-constexpr float BLEND_TO_FALL = 0.25f;
-constexpr float BLEND_TO_LAND = 0.05f;
-constexpr float BLEND_TO_FLOURISH = 0.07f;
-
-constexpr float RUN_START_TIME = 0.33f;
-constexpr float RUN_STOP_TIME = 0.5f;
-constexpr float RUN_TURN_TIME = 0.43f;
-
-constexpr float MAGNET_RANGE = 4.5f;
-constexpr float MAGNET_COS = 0.25f;  // About 75 degrees to each side of the input.
-constexpr float STRIKE_REACH = 1.1f; // How far from a target a blow should end its step.
-
-constexpr float CAMERA_HEIGHT = 1.5f;
-constexpr float CAMERA_FOLLOW = 11.f;
-constexpr float CAMERA_STICK_SPEED = 2.8f;
-constexpr float CAMERA_MIN_PITCH = -1.05f;
-constexpr float CAMERA_MAX_PITCH = 0.6f;
-
-constexpr float HITSTOP_PER_DAMAGE = 0.0027f;
-constexpr float HITSTOP_TIME_SCALE = 0.02f; // Not 0: the shake divides by it to stay in real time.
-constexpr float SHAKE_PER_DAMAGE = 0.03f;
-constexpr float SHAKE_SIZE = 0.13f;
-constexpr float SHAKE_FADE = 3.5f;
-constexpr float SLAM_SHAKE = 0.7f;
-constexpr float KICK_FOV = 6.f;
-constexpr float KICK_FADE = 5.f;
-
-constexpr float BLADE_HALF = 0.475f; // Half of the Hitbox capsule in player.tscn.
-constexpr float WHIRL_START = 0.12f; // The third blow's overhead spin, before its hit window.
-
-constexpr int HEAVY_DAMAGE = 24; // From here on, a blow uses the heavy swing sound.
-
-constexpr float HURT_PUSH = 4.f;
-constexpr float RESPAWN_TIME = 3.f;
-constexpr float DEATH_FADE = 0.6f;
-
-constexpr int COFFEE_HEAL = 45;
-constexpr float TOAST_TIME = 2.5f;
-
-constexpr float LOCK_SPEED = 2.2f; // Must match LOCK_SPEED in animate_protagonist.py.
-constexpr float LOCK_RANGE = 12.f;
-constexpr float LOCK_BREAK_RANGE = 16.f;
-constexpr float LOCK_VIEW_ANGLE = 1.05f;
-constexpr float LOCK_HIDDEN_TIME = 1.f;
-constexpr float LOCK_HEIGHT = 1.2f; // Aims at the chest.
-constexpr float LOCK_CAMERA_FOLLOW = 9.f;
-constexpr float LOCK_CAMERA_PITCH = -0.2f; // Over the shoulder, so the player stays in view.
-constexpr float LOCK_MIN_CAMERA_GAP = 0.8f; // Closer than this, the direction spins too fast.
-constexpr float LOCK_PITCH_MIN_GAP = 4.f;   // Up close, the camera would stare at the floor.
-constexpr float LOCK_FLICK = 140.f; // Pixels.
-constexpr float LOCK_FLICK_FADE = 8.f;
-constexpr float LOCK_STICK_FLICK = 0.75f;
-constexpr float LOCK_STICK_REST = 0.3f;
-constexpr uint32_t LEVEL_MASK = 1;
-
-constexpr float HUD_BASE_HEIGHT = 1080.f; // The HUD's sizes in player.tscn are for this height.
-const Color HEALTH_HIGH(0.12f, 0.9f, 0.34f);
-const Color HEALTH_MID(1.f, 0.74f, 0.12f);
-const Color HEALTH_LOW(1.f, 0.46f, 0.08f);
-const Color HEALTH_CRITICAL(0.9f, 0.1f, 0.15f);
-const Color STAMINA_READY(0.08f, 0.78f, 0.96f);
-const Color STAMINA_WINDED(0.5f, 0.55f, 0.62f);
-const Color FIRE_COAT(1.f, 0.38f, 0.05f);
-const Color ICE_COAT(0.45f, 0.85f, 1.f);
-constexpr float COAT_ALPHA = 0.55f;
-constexpr float COAT_GLOW = 2.2f;
-constexpr float COAT_PULSE = 9.f;     // Radians per second.
-constexpr float COAT_WARNING = 0.1f;  // Of the minute left: the coat starts to flicker.
-const Color RAGE_FILLING(0.62f, 0.14f, 0.08f);
-const Color RAGE_FULL(1.f, 0.3f, 0.08f);
-const Color RAGE_BURNING(1.f, 0.08f, 0.05f);
-constexpr float RAGE_PULSE = 7.f;
-constexpr float RAGE_ALPHA = 0.28f;
-constexpr float RAGE_SHAKE = 0.8f;
-
-constexpr float STEP_VOLUME_WALK = -13.f;
-constexpr float STEP_VOLUME_RUN = -7.f;
-constexpr float STEP_VOLUME_SPRINT = -3.f;
-
-float damp(float rate, float delta)
-{
-  return 1.f - Math::exp(-rate * delta);
-}
-
-const Color & health_color(float ratio)
-{
-  if (ratio > 0.6f)
-    return HEALTH_HIGH;
-  if (ratio > 0.35f)
-    return HEALTH_MID;
-  return ratio > 0.15f ? HEALTH_LOW : HEALTH_CRITICAL;
-}
-}
+// PlayerController: lifecycle, physics loop, locomotion, animations, and camera.
 
 void PlayerController::_bind_methods()
 {
@@ -178,6 +19,7 @@ void PlayerController::_enter_tree()
 {
   add_to_group("player");
   SaveFile::read(save);
+  CombatProfileFile::read(combat_profile);
 }
 
 void PlayerController::_ready()
@@ -185,6 +27,7 @@ void PlayerController::_ready()
   spawn_point = get_global_position();
   model = get_node<Node3D>("Model");
   camera_pivot = get_node<Node3D>("CameraPivot");
+  spring_arm = get_node<SpringArm3D>("CameraPivot/SpringArm3D");
   camera = get_node<Camera3D>("CameraPivot/SpringArm3D/Camera3D");
   animator = get_node<AnimationPlayer>("Model/AnimationPlayer");
   hitbox = get_node<ShapeCast3D>("Model/armature_male/Skeleton3D/WeaponBone/Hitbox");
@@ -205,6 +48,7 @@ void PlayerController::_ready()
   rage_bar = get_node<StatBar>("Hud/Panel/RageBar");
   lock_marker = get_node<Node2D>("Hud/LockMarker");
   lochas_label = get_node<Label>("Hud/LochasLabel");
+  level_label = get_node<Label>("Hud/Panel/LevelLabel");
   cup = get_node<Node3D>("Model/armature_male/Skeleton3D/HandItem/Cup");
   candle = get_node<Node3D>("Model/armature_male/Skeleton3D/HandItem/Candle");
   cap = get_node<Node3D>("Model/armature_male/Skeleton3D/HeadItem/Cap");
@@ -217,6 +61,21 @@ void PlayerController::_ready()
   rage_material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
   rage_material->set_feature(BaseMaterial3D::FEATURE_EMISSION, true);
   rage_material->set_emission(RAGE_BURNING);
+
+  rage_aura = VfxHelper::create_sprite_particles(
+    VfxHelper::SpriteKind::FlameWisp,
+    Color(1.f, 0.24f, 0.12f, 0.82f),
+    Color(0.85f, 0.56f, 0.10f, 0.f),
+    24,
+    0.52f,
+    0.85f,
+    2.1f,
+    1.5f,
+    true,
+    0.55f);
+  rage_aura->set_position(Vector3(0.f, 0.75f, 0.f));
+  rage_aura->set_emitting(false);
+  add_child(rage_aura);
   // The mesh is skinned at the weapon bone's rest: undoing that rest places it in the bone's frame.
   Skeleton3D * skeleton = get_node<Skeleton3D>("Model/armature_male/Skeleton3D");
   machete_from_bone = skeleton->get_bone_global_rest(skeleton->find_bone("weapon")).affine_inverse() * machete->get_transform();
@@ -230,11 +89,44 @@ void PlayerController::_ready()
   coat_material->set_grow_enabled(true);
   coat_material->set_grow(0.004f);
   item_slot = get_node<ItemSlot>("Hud/Panel/ItemSlot");
-  prompt_label = get_node<Label>("Hud/Prompt");
+  keepsake_slot = get_node<ItemSlot>("Hud/Panel/KeepsakeSlot");
+  quick_item_label = memnew(Label);
+  quick_item_label->set_name("QuickItemLabel");
+  quick_item_label->set_position(Vector2(166.f, -44.f));
+  quick_item_label->set_size(Vector2(450.f, 28.f));
+  quick_item_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
+  quick_item_label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+  if (Ref<Font> oswald = ResourceLoader::get_singleton()->load("res://fonts/Oswald.ttf"); oswald.is_valid())
+    quick_item_label->add_theme_font_override("font", oswald);
+  quick_item_label->add_theme_font_size_override("font_size", 18);
+  quick_item_label->add_theme_color_override("font_color", UiPalette::ON_PAINT);
+  quick_item_label->add_theme_color_override("font_outline_color", UiPalette::INK);
+  quick_item_label->add_theme_color_override("font_shadow_color", Color(0.f, 0.f, 0.f, 0.65f));
+  quick_item_label->add_theme_constant_override("outline_size", 5);
+  quick_item_label->add_theme_constant_override("shadow_offset_x", 2);
+  quick_item_label->add_theme_constant_override("shadow_offset_y", 2);
+  hud_panel->add_child(quick_item_label);
+  prompt_label = get_node<KeyButton>("Hud/Prompt");
   toast_label = get_node<Label>("Hud/Toast");
   menu = get_node<GameMenu>("Hud/Menu");
   menu->bind(this);
+  tutorial = memnew(TutorialOverlay);
+  tutorial->set_name("Tutorial");
+  Node * hud = get_node<Node>("Hud");
+  hud->add_child(tutorial);
+  hud->move_child(tutorial, menu->get_index());
+  profile_overlay = memnew(CombatProfileOverlay);
+  hud->add_child(profile_overlay);
+  hud->move_child(profile_overlay, menu->get_index());
+  dialogue = memnew(DialogueBox);
+  CanvasLayer * dialogue_layer = memnew(CanvasLayer);
+  dialogue_layer->set_name("DialogueLayer");
+  dialogue_layer->set_layer(65); // Above cinematic letterbox layers (57-58), below level transitions (90).
+  add_child(dialogue_layer);
+  dialogue_layer->add_child(dialogue);
+  setup_death_ui();
   base_fov = camera->get_fov();
+  base_spring_length = spring_arm->get_length();
 
   // The scene places the player with a rotation; it moves to the model and the camera.
   facing_yaw = target_yaw = get_rotation().y;
@@ -270,6 +162,65 @@ void PlayerController::_ready()
   health.restore();
   place_at_saved_chapel();
   refresh_hud();
+  // Start zone BGM and ambience automatically based on the active level scene.
+  bool allow_core_tutorial = true;
+  bool save_dirty = false;
+  if (Node * scene = get_tree()->get_current_scene())
+  {
+    const String scene_name = scene->get_name();
+    if (scene_name == "Llano" || scene_name == "CharactersPreview")
+      allow_core_tutorial = false;
+    if (scene_name == "Llano")
+    {
+      if (!save.pickup_taken(BIT_LLANO_CHAPEL_UNLOCKED))
+      {
+        save.take_pickup(BIT_LLANO_CHAPEL_UNLOCKED);
+        save_dirty = true;
+      }
+      if (!save.pickup_taken(TutorialOverlay::BIT_TUTORIAL_DONE))
+      {
+        save.take_pickup(TutorialOverlay::BIT_TUTORIAL_DONE);
+        save_dirty = true;
+      }
+      MusicManager::stop_ambience(this, 1.0f);
+      if (!save.inflation_frozen(Zone::Plain))
+        MusicManager::play_zone(this, "res://audio/music/llano_bgm.ogg", -11.f, 1.8f);
+      else
+        MusicManager::stop_music(this, 0.8f);
+    }
+    else if (scene_name == "Avenue")
+    {
+      MusicManager::play_zone(this, "res://audio/music/avenue_bgm.ogg", -11.5f, 1.8f);
+      MusicManager::play_ambience(this, "res://audio/music/avenue_rain_ambience.ogg", -13.5f, 1.8f);
+    }
+  }
+  // Never replay the opening tutorial once the player has reached a chapel, El Llano, or beaten a boss.
+  const bool past_intro = save.pickup_taken(BIT_LLANO_CHAPEL_UNLOCKED) ||
+                          save.chapel() != PlayerProgress::NO_CHAPEL ||
+                          save.day() > 0 ||
+                          save.inflation_frozen(Zone::Avenue) ||
+                          save.inflation_frozen(Zone::Plain);
+  if (past_intro)
+  {
+    allow_core_tutorial = false;
+    if (!save.pickup_taken(TutorialOverlay::BIT_TUTORIAL_DONE))
+    {
+      save.take_pickup(TutorialOverlay::BIT_TUTORIAL_DONE);
+      save_dirty = true;
+    }
+    if ((save.chapel() != PlayerProgress::NO_CHAPEL || save.pickup_taken(BIT_LLANO_CHAPEL_UNLOCKED)) &&
+        !save.pickup_taken(TutorialOverlay::BIT_TIP_CHAPEL))
+    {
+      save.take_pickup(TutorialOverlay::BIT_TIP_CHAPEL);
+      save_dirty = true;
+    }
+  }
+  if (save_dirty)
+    SaveFile::write(save);
+  tutorial->bind(this, allow_core_tutorial);
+  if (profile_overlay != nullptr)
+    profile_overlay->bind(this);
+  flush_combat_profile(); // Ensure combat_profile.json exists on disk from the start of the session.
   // Deferred: the scene is still adding its children, and refuses a new one.
   callable_mp(this, &PlayerController::drop_lochas).call_deferred();
 }
@@ -279,8 +230,16 @@ void PlayerController::_unhandled_input(const Ref<InputEvent> & event)
   Input * input = Input::get_singleton();
   const bool captured = input->get_mouse_mode() == Input::MOUSE_MODE_CAPTURED;
 
+  if (cutscene_active || teleporting_chapel || (dialogue != nullptr && dialogue->holds_input()))
+    return;
+
+  if (death_phase != DeathPhase::Alive)
+    return;
+
   if (event->is_action_pressed("pause"))
   {
+    if (tutorial != nullptr)
+      tutorial->set_visible(false);
     menu->open(MenuScreen::Pause);
     return;
   }
@@ -294,8 +253,11 @@ void PlayerController::_unhandled_input(const Ref<InputEvent> & event)
     return;
   }
   const float sensitivity = mouse_sensitivity * GameSettings::mouse_scale();
+  dialogue_exit_blend = 0.f;
   camera_yaw -= motion->get_relative().x * sensitivity;
   camera_pitch -= motion->get_relative().y * sensitivity;
+  if (tutorial != nullptr)
+    tutorial->notify_look(motion->get_relative().length() * sensitivity);
 }
 
 void PlayerController::_process(double delta)
@@ -309,10 +271,47 @@ void PlayerController::_physics_process(double delta_time)
   const float delta = static_cast<float>(delta_time);
   Input * input = Input::get_singleton();
 
-  // The world keeps going behind a menu, as in the souls games; only the player stops.
-  const bool free_hands = !menu->holds_input();
+  // The world keeps going behind a menu or dialogue, as in the souls games; only the player stops.
+  const bool cutscene_holding = cutscene_active || teleporting_chapel || death_phase != DeathPhase::Alive ||
+                                Engine::get_singleton()->get_physics_frames() <= cutscene_closed_frame + 1;
+  const bool free_hands = !menu->holds_input() && !dialogue->holds_input() && !cutscene_holding;
+  if (nearby_npc != nullptr && nearby_chapel != nullptr)
+    refresh_prompt();
+
   const Vector2 stick = free_hands ? input->get_vector(move_left, move_right, move_forward, move_back) : Vector2();
-  const Vector3 wish = Vector3(stick.x, 0, stick.y).rotated(UP, camera_yaw);
+  Vector3 wish = Vector3(stick.x, 0, stick.y).rotated(UP, camera_yaw);
+  bool dialogue_stepping = false;
+  if (dialogue_npc != nullptr)
+  {
+    if (dialogue_repositioning)
+    {
+      const Vector3 player_pos = get_global_position();
+      const Vector3 to_target = (dialogue_stand_target - player_pos).slide(UP);
+      const float dist = to_target.length();
+      dialogue_reposition_timer -= delta;
+      if (dist <= 0.08f || dialogue_reposition_timer <= 0.f)
+      {
+        dialogue_repositioning = false;
+        target_yaw = yaw_towards(dialogue_npc);
+      }
+      else
+      {
+        Vector3 dir = to_target / dist;
+        // If walking past the NPC from behind, step laterally around their capsule.
+        const Vector3 to_npc = (dialogue_npc->get_global_position() - player_pos).slide(UP);
+        if (to_npc.length() < 1.15f && to_npc.dot(dir) > 0.25f)
+        {
+          Vector3 side = UP.cross(dir);
+          if (side.length_squared() > 0.001f)
+            dir = (dir + side.normalized() * 0.9f).normalized();
+        }
+        wish = dir;
+        dialogue_stepping = true;
+      }
+    }
+    else
+      target_yaw = yaw_towards(dialogue_npc);
+  }
   const bool wants_to_move = wish.length_squared() > 0.01f;
 
   // A short grace period, so a small step down does not count as falling.
@@ -333,11 +332,13 @@ void PlayerController::_physics_process(double delta_time)
     read_item_input();
   }
 
-  update_lock(delta);
+  if (!cutscene_active)
+    update_lock(delta, free_hands);
   turns.update(delta);
   update_progress(delta);
   update_coat(delta);
   update_rage(delta);
+  update_combat_profile(delta);
 
   // A higher attack rate runs the swing's own clock faster, so its timing keeps the same shape.
   const bool swinging = actions.stepping_attack() || actions.current() == PlayerAction::AirAttack;
@@ -363,15 +364,15 @@ void PlayerController::_physics_process(double delta_time)
     candle->set_visible(false);
   }
   const bool stunned = action == PlayerAction::Hurt || action == PlayerAction::Dead;
+  if (tutorial != nullptr && free_hands && !stunned)
+  {
+    if (wants_to_move)
+      tutorial->notify_move(delta);
+    if (actions.sprinting() && wants_to_move)
+      tutorial->notify_sprint(delta);
+  }
   const CombatTarget * locked = locked_target();
   const bool strafing = locked != nullptr && !actions.sprinting();
-
-  if (action == PlayerAction::Dead)
-  {
-    respawn_time -= delta;
-    if (respawn_time <= 0.f)
-      respawn();
-  }
 
   if (landed)
     step_sound->play();
@@ -402,13 +403,16 @@ void PlayerController::_physics_process(double delta_time)
   else
   {
     const float scale = save.stats().speed_scale();
-    const float top_speed = actions.sprinting() ? SPRINT_SPEED * scale : (strafing ? LOCK_SPEED : run_speed * scale);
+    const float top_speed = dialogue_stepping ? DIALOGUE_WALK_SPEED
+                                              : (actions.sprinting() ? SPRINT_SPEED * scale : (strafing ? LOCK_SPEED : run_speed * scale));
     if (air_time < COYOTE_TIME && action != PlayerAction::Jump)
       velocity = velocity.move_toward(wish * top_speed, (wants_to_move ? ACCELERATION : DECELERATION) * delta);
     else
       // Keeps a sprint's momentum through the jump instead of braking to run speed.
       velocity = velocity.move_toward(wish * MAX(velocity.length(), run_speed), AIR_CONTROL * delta);
-    if (wants_to_move && action != PlayerAction::AirAttack)
+    if (dialogue_stepping)
+      target_yaw = yaw_towards(dialogue_npc);
+    else if (wants_to_move && action != PlayerAction::AirAttack)
       target_yaw = Math::atan2(wish.x, wish.z);
     if (strafing && action != PlayerAction::AirAttack)
       target_yaw = yaw_towards(locked);
@@ -429,751 +433,6 @@ void PlayerController::_physics_process(double delta_time)
   turn_model(delta, speed);
 }
 
-void PlayerController::start_action(const Vector3 & wish)
-{
-  if (wish.length_squared() > 0.01f)
-    target_yaw = Math::atan2(wish.x, wish.z);
-
-  land_time = 0.f;
-  flourish_time = 0.f;
-  step_scale = 1.f;
-  animator->set_speed_scale(1.f);
-  current_clip = StringName(); // An action always starts its clip over, even the one running.
-  chain = 1 - chain;
-  hitbox->clear_exceptions();
-
-  switch (actions.current())
-  {
-    case PlayerAction::Dodge:
-      play(dodge_clip[chain], BLEND_TO_DODGE);
-      motion_animation = dodge_animation;
-      motion_track = dodge_root_track;
-      kick_dust(get_global_position());
-      roll_sound->play();
-      break;
-    case PlayerAction::Attack:
-    case PlayerAction::Attack2:
-    case PlayerAction::Attack3:
-      play(attack_clip[actions.combo_step()], BLEND_TO_ATTACK);
-      motion_animation = attack_animation[actions.combo_step()];
-      motion_track = attack_root_track[actions.combo_step()];
-      bend_towards_target(wish);
-      break;
-    case PlayerAction::RollAttack:
-      play(attack_roll_clip, BLEND_TO_ATTACK);
-      motion_animation = roll_attack_animation;
-      motion_track = roll_attack_root_track;
-      bend_towards_target(wish);
-      break;
-    case PlayerAction::RunAttack:
-      play(attack_run_clip, BLEND_TO_ATTACK);
-      motion_animation = run_attack_animation;
-      motion_track = run_attack_root_track;
-      bend_towards_target(wish);
-      break;
-    case PlayerAction::HeavyAttack:
-      play(attack_heavy_clip, BLEND_TO_ATTACK);
-      motion_animation = heavy_attack_animation;
-      motion_track = heavy_attack_root_track;
-      bend_towards_target(wish);
-      break;
-    case PlayerAction::UseItem:
-      item_in_use = save.quick_slots().current();
-      if (item_in_use == ItemCatalog::FIRE_GREASE || item_in_use == ItemCatalog::ICE_GREASE)
-        play(grease_clip, BLEND_TO_DODGE);
-      else
-        play(item_in_use == ItemCatalog::CANDLE ? use_candle_clip : drink_clip, BLEND_TO_DODGE);
-      cup->set_visible(item_in_use == ItemCatalog::COFFEE);
-      candle->set_visible(item_in_use == ItemCatalog::CANDLE);
-      save.inventory().remove(item_in_use);
-      refresh_hud();
-      return;
-    case PlayerAction::Throw:
-      play(throw_clip, BLEND_TO_ATTACK);
-      if (locked_target() != nullptr)
-        target_yaw = yaw_towards(locked_target());
-      break;
-    case PlayerAction::Jump:
-      vertical_speed = JUMP_SPEED;
-      air_time = COYOTE_TIME;
-      play(jump_clip, BLEND_TO_DODGE);
-      break;
-    default:
-      play(attack_air_clip, BLEND_TO_ATTACK);
-      break;
-  }
-
-  if (actions.stepping_attack() || actions.current() == PlayerAction::AirAttack)
-    animator->set_speed_scale(save.stats().attack_rate());
-}
-
-void PlayerController::bend_towards_target(const Vector3 & wish)
-{
-  // A locked target wins over the direction pushed and over anyone closer: that blow is aimed at it.
-  const CombatTarget * locked = locked_target();
-  Vector3 closest;
-  float distance = MAGNET_RANGE;
-  if (locked != nullptr)
-  {
-    target_yaw = yaw_towards(locked);
-    closest = (locked->get_global_position() - get_global_position()).slide(UP);
-    distance = closest.length();
-    if (distance >= MAGNET_RANGE)
-      return;
-  }
-  else
-  {
-    const Vector3 heading = wish.length_squared() > 0.01f ? wish.normalized() : MODEL_FORWARD.rotated(UP, facing_yaw);
-    const TypedArray<Node> targets = get_tree()->get_nodes_in_group("targets");
-    for (int i = 0; i < targets.size(); ++i)
-    {
-      const Vector3 offset = (Object::cast_to<Node3D>(targets[i])->get_global_position() - get_global_position()).slide(UP);
-      const float length = offset.length();
-      if (length < distance && offset.dot(heading) > MAGNET_COS * length)
-      {
-        closest = offset;
-        distance = length;
-      }
-    }
-    if (distance == MAGNET_RANGE)
-      return;
-  }
-
-  target_yaw = Math::atan2(closest.x, closest.z);
-  const float clip_step = motion_animation->position_track_interpolate(motion_track, motion_animation->get_length()).length();
-  step_scale = PlayerActions::step_scale(distance - STRIKE_REACH, clip_step);
-}
-
-void PlayerController::hit_targets()
-{
-  // Asked on each tick: an Area3D on an animated bone reports nothing for a swing this fast.
-  hitbox->force_shapecast_update();
-  const int damage = Math::round(PlayerActions::timing(actions.current()).damage * blow_scale());
-  for (int i = 0; i < hitbox->get_collision_count(); ++i)
-  {
-    CombatTarget * target = Object::cast_to<CombatTarget>(hitbox->get_collider(i));
-    if (target != nullptr)
-    {
-      target->take_hit(damage, get_global_position(), hitbox->get_collision_point(i));
-      if (coat.active())
-        target->apply_status(coat.kind());
-      dealt(damage);
-      feel_hit(damage);
-      hit_sound->play();
-    }
-    // Skipped until the next action, so one swing hits a target once.
-    hitbox->add_exception_rid(hitbox->get_collider_rid(i));
-  }
-}
-
-void PlayerController::update_weapon_effects(float delta)
-{
-  const PlayerAction action = actions.current();
-  const Transform3D blade = hitbox->get_global_transform();
-  const Vector3 tip = blade.xform(Vector3(0, BLADE_HALF, 0));
-  const bool whirling = action == PlayerAction::Attack3 && actions.elapsed() >= WHIRL_START &&
-                        actions.elapsed() < PlayerActions::timing(action).hit_end;
-  if (whirling || actions.hitting())
-    trail->add_sample(blade.origin, tip);
-
-  const ActionTiming & timing = PlayerActions::timing(action);
-  const float time = actions.elapsed();
-  if (time >= timing.hit_start && time - delta < timing.hit_start && timing.hit_end > timing.hit_start)
-    (timing.damage >= HEAVY_DAMAGE ? heavy_swing_sound : swing_sound)->play();
-  if (action == PlayerAction::Attack3 && time >= WHIRL_START && time - delta < WHIRL_START)
-    heavy_swing_sound->play();
-
-  if (!actions.hit_ground(delta) || action == PlayerAction::UseItem || action == PlayerAction::Throw)
-    return;
-  if (action == PlayerAction::Dodge)
-  {
-    kick_dust(get_global_position());
-    roll_land_sound->play();
-    return;
-  }
-  kick_dust(Vector3(tip.x, get_global_position().y, tip.z));
-  slam_sound->play();
-  camera_shake = MIN(camera_shake + SLAM_SHAKE, 1.f);
-  camera_kick = 1.f;
-}
-
-void PlayerController::kick_dust(const Vector3 & where)
-{
-  dust->set_global_position(where);
-  dust->restart();
-}
-
-void PlayerController::feel_hit(int damage)
-{
-  camera_shake = MIN(camera_shake + damage * SHAKE_PER_DAMAGE, 1.f);
-
-  Engine::get_singleton()->set_time_scale(HITSTOP_TIME_SCALE);
-  Ref<SceneTreeTimer> timer = get_tree()->create_timer(damage * HITSTOP_PER_DAMAGE, true, false, true);
-  timer->connect("timeout", callable_mp(this, &PlayerController::end_hitstop));
-}
-
-void PlayerController::end_hitstop()
-{
-  Engine::get_singleton()->set_time_scale(1.0);
-}
-
-void PlayerController::take_hit(int raw_damage, const Vector3 & attacker)
-{
-  if (actions.invulnerable())
-    return;
-  const int damage = Math::round(raw_damage * rage.damage_taken_scale());
-  if (save.has_skill(MacheteSkill::RAGE))
-    rage.take(damage);
-
-  const Vector3 away = (get_global_position() - attacker).slide(UP).normalized();
-  target_yaw = Math::atan2(-away.x, -away.z);
-  set_velocity(away * HURT_PUSH);
-  land_time = 0.f;
-  flourish_time = 0.f;
-  animator->set_speed_scale(1.f);
-  feel_hit(damage);
-  hit_sound->play();
-
-  health.damage(damage);
-  if (health.dead())
-  {
-    actions.die();
-    release_lock();
-    respawn_time = RESPAWN_TIME;
-    coat.clear();
-    rage.reset();
-    drop_thrown_machete();
-    play(death_clip, BLEND_TO_DODGE);
-    clear_dropped_lochas();
-    const Vector3 where = get_global_position();
-    save.die(where.x, where.y, where.z);
-    SaveFile::write(save);
-    refresh_hud();
-    return;
-  }
-  actions.hurt();
-  play(hurt_clip, BLEND_TO_DODGE);
-}
-
-void PlayerController::respawn()
-{
-  set_global_position(spawn_point);
-  set_velocity(Vector3());
-  health.restore();
-  actions.revive();
-  ++respawns;
-  play(idle_clip, BLEND_TO_IDLE);
-  save.refill_coffee();
-  SaveFile::write(save);
-  drop_lochas(); // Only now: at the place of death it would hand them straight back.
-  refresh_hud();
-}
-
-void PlayerController::earn(int lochas)
-{
-  save.earn(lochas);
-  SaveFile::write(save);
-  refresh_hud();
-}
-
-void PlayerController::pick_up(const String & item_key, int amount, int pickup_id)
-{
-  const ItemId item = ItemCatalog::instance().find(item_key.utf8().get_data());
-  if (item == NO_ITEM)
-  {
-    UtilityFunctions::push_warning("A pickup names an unknown item: ", item_key);
-    return;
-  }
-  const int kept = save.collect(item, amount);
-  save.take_pickup(pickup_id);
-  SaveFile::write(save);
-  refresh_hud();
-  const String name = String::utf8(ItemCatalog::instance()[item].name);
-  show_toast(kept > 0 ? vformat("%s  x%d", name, kept) : vformat(String::utf8("%s al máximo"), name));
-}
-
-void PlayerController::set_nearby_chapel(Chapel * chapel)
-{
-  nearby_chapel = chapel;
-  prompt_label->set_text(chapel != nullptr ? "[E]  Capilla" : "");
-}
-
-void PlayerController::set_nearby_merchant(Merchant * merchant)
-{
-  nearby_merchant = merchant;
-  prompt_label->set_text(merchant != nullptr ? "[E]  Bachaquero" : "");
-}
-
-Zone PlayerController::merchant_zone() const
-{
-  return nearby_merchant != nullptr ? nearby_merchant->zone_kind() : Zone::Avenue;
-}
-
-bool PlayerController::buy(ItemId item)
-{
-  if (!save.buy(item, merchant_zone()))
-    return false;
-  SaveFile::write(save);
-  refresh_hud();
-  return true;
-}
-
-bool PlayerController::learn(int skill)
-{
-  if (!save.learn(skill, merchant_zone()))
-    return false;
-  SaveFile::write(save);
-  refresh_hud();
-  return true;
-}
-
-bool PlayerController::wear(ItemId item)
-{
-  if (!save.wear(item))
-    return false;
-  SaveFile::write(save);
-  refresh_hud();
-  return true;
-}
-
-bool PlayerController::sell(ItemId item)
-{
-  if (!save.sell(item, merchant_zone()))
-    return false;
-  SaveFile::write(save);
-  refresh_hud();
-  return true;
-}
-
-void PlayerController::rest()
-{
-  save.rest(nearby_chapel->get_chapel_id());
-  drop_thrown_machete(); // revive() below puts the machete back in the hand.
-  spawn_point = nearby_chapel->respawn_point();
-  health.restore();
-  actions.revive();
-  ++respawns;
-  SaveFile::write(save);
-  refresh_hud();
-}
-
-void PlayerController::recover_lochas()
-{
-  clear_dropped_lochas();
-  const int recovered = save.recover();
-  SaveFile::write(save);
-  refresh_hud();
-  show_toast(vformat("%d lochas recuperadas", recovered));
-}
-
-bool PlayerController::raise_stat(Stat stat)
-{
-  if (!save.raise(stat, chapel_zone()))
-    return false;
-  apply_stats();
-  SaveFile::write(save);
-  refresh_hud();
-  return true;
-}
-
-Zone PlayerController::chapel_zone() const
-{
-  return nearby_chapel != nullptr ? nearby_chapel->zone_kind() : Zone::Avenue;
-}
-
-void PlayerController::freeze_inflation(Zone zone)
-{
-  save.freeze_inflation(zone);
-  SaveFile::write(save);
-}
-
-void PlayerController::apply_stats()
-{
-  health.set_maximum(save.stats().max_health());
-  actions.set_stamina_regen(save.stats().stamina_regen_scale());
-}
-
-void PlayerController::place_at_saved_chapel()
-{
-  const TypedArray<Node> chapels = get_tree()->get_nodes_in_group("chapels");
-  for (int i = 0; i < chapels.size(); ++i)
-  {
-    const Chapel * chapel = Object::cast_to<Chapel>(chapels[i]);
-    if (chapel->get_chapel_id() != save.chapel())
-      continue;
-    spawn_point = chapel->respawn_point();
-    set_global_position(spawn_point);
-    camera_focus = spawn_point + UP * CAMERA_HEIGHT;
-    return;
-  }
-}
-
-void PlayerController::drop_lochas()
-{
-  if (!save.has_death_mark())
-    return;
-
-  const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load("res://scenes/lost_lochas.tscn");
-  dropped_lochas = Object::cast_to<LostLochas>(scene->instantiate());
-  const DeathMark & mark = save.death_mark();
-  get_parent()->add_child(dropped_lochas);
-  dropped_lochas->set_global_position(Vector3(mark.x, mark.y, mark.z));
-}
-
-void PlayerController::clear_dropped_lochas()
-{
-  if (dropped_lochas == nullptr)
-    return;
-  dropped_lochas->queue_free();
-  dropped_lochas = nullptr;
-}
-
-void PlayerController::read_item_input()
-{
-  Input * input = Input::get_singleton();
-  const bool alive = !health.dead();
-
-  if (input->is_action_just_pressed(next_item_input))
-  {
-    save.quick_slots().next(save.inventory());
-    refresh_hud();
-  }
-  if (input->is_action_just_pressed(throw_input) && save.has_skill(MacheteSkill::THROW) && !actions.weapon_away())
-    actions.press(PlayerAction::Throw);
-  if (input->is_action_just_pressed(rage_input) && save.has_skill(MacheteSkill::RAGE) && alive && rage.activate())
-  {
-    show_toast(String::utf8("¡Arrechera!"));
-    camera_shake = MIN(camera_shake + RAGE_SHAKE, 1.f);
-    camera_kick = 1.f;
-    slam_sound->play();
-  }
-  if (input->is_action_just_pressed(inventory_input))
-    menu->open(MenuScreen::Inventory);
-  if (input->is_action_just_pressed(interact_input) && nearby_chapel != nullptr && alive)
-    menu->open(MenuScreen::Chapel);
-  else if (input->is_action_just_pressed(interact_input) && nearby_merchant != nullptr && alive)
-    menu->open(MenuScreen::Shop);
-
-  const ItemId item = save.quick_slots().current();
-  if (input->is_action_just_pressed(use_item_input) && item != NO_ITEM && save.inventory().count(item) > 0)
-    actions.press(PlayerAction::UseItem);
-}
-
-void PlayerController::use_item()
-{
-  if (item_in_use == ItemCatalog::COFFEE)
-    health.heal(COFFEE_HEAL);
-  else if (item_in_use == ItemCatalog::CANDLE)
-  {
-    set_global_position(spawn_point);
-    set_velocity(Vector3());
-    release_lock();
-    SaveFile::write(save);
-  }
-  else if (item_in_use == ItemCatalog::FIRE_GREASE || item_in_use == ItemCatalog::ICE_GREASE)
-  {
-    coat.apply(item_in_use == ItemCatalog::FIRE_GREASE ? Status::Burn : Status::Chill);
-    SaveFile::write(save);
-  }
-  item_in_use = NO_ITEM;
-}
-
-void PlayerController::launch_machete()
-{
-  // At the locked target's chest, or straight ahead at the height of the hand.
-  const CombatTarget * locked = locked_target();
-  const Vector3 from = weapon_bone->get_global_position();
-  const Vector3 direction = locked != nullptr ? locked->get_global_position() + UP * LOCK_HEIGHT - from
-                                              : MODEL_FORWARD.rotated(UP, facing_yaw);
-  thrown = memnew(ThrownMachete);
-  get_parent()->add_child(thrown);
-  thrown->launch(this, machete, machete_from_bone, hitbox, weapon_bone, direction);
-  machete->set_visible(false);
-  actions.release_weapon();
-  heavy_swing_sound->play();
-}
-
-void PlayerController::throw_hit(CombatTarget * target, const Vector3 & point)
-{
-  const int damage = Math::round(ThrownWeapon::DAMAGE * blow_scale());
-  target->take_hit(damage, get_global_position(), point);
-  if (coat.active())
-    target->apply_status(coat.kind());
-  dealt(damage);
-  // No hitstop: the blow lands away from the player, who is not the one feeling it.
-  camera_shake = MIN(camera_shake + damage * SHAKE_PER_DAMAGE * 0.5f, 1.f);
-  hit_sound->play();
-}
-
-void PlayerController::catch_machete()
-{
-  thrown = nullptr;
-  machete->set_visible(true);
-  if (!actions.catch_weapon())
-    return;
-  current_clip = StringName();
-  play(catch_clip, BLEND_TO_DODGE);
-  animator->set_speed_scale(1.f);
-  swing_sound->play();
-}
-
-// On death the machete is simply back in the hand: the flight would outlive the player.
-void PlayerController::drop_thrown_machete()
-{
-  if (thrown != nullptr)
-    thrown->queue_free();
-  thrown = nullptr;
-  machete->set_visible(true);
-}
-
-// Every bonus a blow carries, from the chapel, the bachaquero and the Arrechera.
-float PlayerController::blow_scale() const
-{
-  return save.stats().damage_scale() * save.machete_damage_scale() * save.outfit_damage_scale() * rage.damage_dealt_scale();
-}
-
-void PlayerController::dealt(int damage)
-{
-  if (save.has_skill(MacheteSkill::RAGE))
-    rage.deal(damage);
-}
-
-void PlayerController::update_rage(float delta)
-{
-  rage.update(delta);
-  if (body_mesh == nullptr)
-    return;
-  if (!rage.active())
-  {
-    body_mesh->set_material_overlay(Ref<Material>());
-    return;
-  }
-  const float clock = static_cast<float>(Time::get_singleton()->get_ticks_msec()) * 0.001f;
-  const float pulse = 0.6f + 0.4f * Math::sin(clock * RAGE_PULSE);
-  rage_material->set_albedo(Color(RAGE_BURNING.r, RAGE_BURNING.g, RAGE_BURNING.b, RAGE_ALPHA * pulse));
-  rage_material->set_emission_energy_multiplier(1.5f * pulse);
-  body_mesh->set_material_overlay(rage_material);
-}
-
-void PlayerController::update_coat(float delta)
-{
-  coat.update(delta);
-  if (machete == nullptr)
-    return;
-  if (!coat.active())
-  {
-    machete->set_material_overlay(Ref<Material>());
-    return;
-  }
-  const Color & color = coat.kind() == Status::Burn ? FIRE_COAT : ICE_COAT;
-  // A slow pulse while it lasts, and a flicker in its last seconds.
-  const float clock = static_cast<float>(Time::get_singleton()->get_ticks_msec()) * 0.001f;
-  const float pulse = 0.75f + 0.25f * Math::sin(clock * COAT_PULSE);
-  const bool fading = coat.ratio() < COAT_WARNING;
-  const float shown = fading && Math::sin(clock * COAT_PULSE * 3.f) < 0.f ? 0.25f : 1.f;
-  coat_material->set_albedo(Color(color.r, color.g, color.b, COAT_ALPHA * pulse * shown));
-  coat_material->set_emission(color);
-  coat_material->set_emission_energy_multiplier(COAT_GLOW * pulse);
-  machete->set_material_overlay(coat_material);
-}
-
-void PlayerController::update_progress(float delta)
-{
-  if (health.dead())
-    return;
-
-  regen_carry += save.stats().regen_per_second() * delta;
-  const int whole = static_cast<int>(regen_carry);
-  if (whole > 0)
-  {
-    regen_carry -= whole;
-    health.heal(whole);
-  }
-}
-
-CombatTarget * PlayerController::locked_target() const
-{
-  return Object::cast_to<CombatTarget>(ObjectDB::get_instance(lock_id));
-}
-
-float PlayerController::yaw_towards(const Node3D * node) const
-{
-  const Vector3 offset = node->get_global_position() - get_global_position();
-  return Math::atan2(offset.x, offset.z);
-}
-
-bool PlayerController::sees(const CombatTarget * target) const
-{
-  const Vector3 from = get_global_position() + UP * CAMERA_HEIGHT;
-  const Vector3 to = target->get_global_position() + UP * LOCK_HEIGHT;
-  const Dictionary hit = get_world_3d()->get_direct_space_state()->intersect_ray(PhysicsRayQueryParameters3D::create(from, to, LEVEL_MASK));
-  return hit.is_empty() || static_cast<uint64_t>(hit["collider_id"]) == target->get_instance_id();
-}
-
-float PlayerController::view_side(const CombatTarget * target) const
-{
-  const Vector3 offset = (target->get_global_position() - camera_focus).slide(UP);
-  return Math::wrapf(Math::atan2(-offset.x, -offset.z) - camera_yaw, -PI, PI);
-}
-
-void PlayerController::gather_lock_candidates()
-{
-  lock_candidates.clear();
-  const TypedArray<Node> targets = get_tree()->get_nodes_in_group("targets");
-  for (int i = 0; i < targets.size(); ++i)
-  {
-    const CombatTarget * target = Object::cast_to<CombatTarget>(targets[i]);
-    if (target == nullptr || target->is_down())
-      continue;
-    const float distance = target->get_global_position().distance_to(camera_focus);
-    const float side = view_side(target);
-    if (distance < LOCK_RANGE && Math::abs(side) < LOCK_VIEW_ANGLE)
-      lock_candidates.add(LockCandidate{i, distance, side});
-  }
-  lock_candidates.sort();
-}
-
-void PlayerController::lock_nearest()
-{
-  gather_lock_candidates();
-  const TypedArray<Node> targets = get_tree()->get_nodes_in_group("targets");
-  for (int i = 0; i < lock_candidates.size(); ++i)
-  {
-    CombatTarget * target = Object::cast_to<CombatTarget>(targets[lock_candidates[i].id]);
-    if (sees(target))
-    {
-      lock_onto(target);
-      return;
-    }
-  }
-}
-
-void PlayerController::lock_onto(CombatTarget * target)
-{
-  release_lock();
-  lock_id = target->get_instance_id();
-  target->set_targeted(true);
-}
-
-void PlayerController::switch_lock(int direction)
-{
-  gather_lock_candidates();
-  const int next = lock_candidates.next_to(view_side(locked_target()), direction);
-  if (next == LockOnList::NONE)
-    return;
-  const TypedArray<Node> targets = get_tree()->get_nodes_in_group("targets");
-  CombatTarget * target = Object::cast_to<CombatTarget>(targets[next]);
-  if (sees(target))
-    lock_onto(target);
-}
-
-void PlayerController::release_lock()
-{
-  CombatTarget * target = locked_target();
-  if (target != nullptr)
-    target->set_targeted(false);
-  lock_id = 0;
-  lock_hidden_time = 0.f;
-  lock_flick = 0.f;
-}
-
-void PlayerController::update_lock(float delta)
-{
-  Input * input = Input::get_singleton();
-  if (input->is_action_just_pressed(lock_input) && actions.current() != PlayerAction::Dead)
-  {
-    if (locked_target() != nullptr)
-      release_lock();
-    else
-      lock_nearest();
-  }
-
-  const CombatTarget * target = locked_target();
-  if (target == nullptr)
-    return;
-
-  lock_hidden_time = sees(target) ? 0.f : lock_hidden_time + delta;
-  if (target->is_down() || lock_hidden_time > LOCK_HIDDEN_TIME ||
-      target->get_global_position().distance_to(get_global_position()) > LOCK_BREAK_RANGE)
-  {
-    release_lock();
-    return;
-  }
-
-  const float stick = input->get_axis(camera_left, camera_right);
-  const bool stick_flicked = stick_centered && Math::abs(stick) > LOCK_STICK_FLICK;
-  stick_centered = Math::abs(stick) < LOCK_STICK_REST || (stick_centered && !stick_flicked);
-  lock_flick = Math::lerp(lock_flick, 0.f, damp(LOCK_FLICK_FADE, delta));
-  if (stick_flicked || Math::abs(lock_flick) > LOCK_FLICK)
-  {
-    const float push = stick_flicked ? stick : lock_flick;
-    lock_flick = 0.f;
-    switch_lock(push > 0.f ? -1 : 1);
-  }
-}
-
-void PlayerController::update_hud(float delta)
-{
-  const float scale = get_viewport()->get_visible_rect().size.y / HUD_BASE_HEIGHT;
-  hud_panel->set_scale(Vector2(scale, scale));
-
-  const bool dead = health.dead();
-  death_screen->set_visible(dead);
-  if (dead)
-  {
-    const float appear = MIN((RESPAWN_TIME - respawn_time) / DEATH_FADE, 1.f);
-    death_screen->set_modulate(Color(1.f, 1.f, 1.f, appear * MIN(respawn_time / DEATH_FADE, 1.f)));
-  }
-
-  health_trail.update(health.ratio(), delta);
-  health_bar->set_values(health.ratio(), health_trail.value());
-  health_bar->set_fill_color(health_color(health.ratio()));
-  stamina_bar->set_values(actions.stamina_ratio(), 0.f);
-  stamina_bar->set_fill_color(actions.winded() ? STAMINA_WINDED : STAMINA_READY);
-  // Shown once learned. Full, it throbs to say it is ready; burning, it glows as it drains.
-  rage_bar->set_visible(save.has_skill(MacheteSkill::RAGE));
-  if (rage_bar->is_visible())
-  {
-    const float clock = static_cast<float>(Time::get_singleton()->get_ticks_msec()) * 0.001f;
-    const float throb = 0.5f + 0.5f * Math::sin(clock * RAGE_PULSE);
-    rage_bar->set_values(rage.ratio(), 0.f);
-    if (rage.active())
-      rage_bar->set_fill_color(RAGE_BURNING.lerp(Color(1, 1, 1), 0.25f * throb));
-    else
-      rage_bar->set_fill_color(rage.full() ? RAGE_FULL.lerp(Color(1, 0.9f, 0.5f), throb) : RAGE_FILLING);
-  }
-
-  prompt_label->set_visible(!menu->is_open());
-  lochas_label->set_visible(!menu->is_open());
-  if (toast_time > 0.f)
-  {
-    toast_time -= delta;
-    toast_label->set_visible(toast_time > 0.f);
-  }
-
-  const CombatTarget * target = locked_target();
-  const Vector3 aim = target != nullptr ? target->get_global_position() + UP * LOCK_HEIGHT : Vector3();
-  lock_marker->set_visible(target != nullptr && !camera->is_position_behind(aim));
-  if (lock_marker->is_visible())
-    lock_marker->set_position(camera->unproject_position(aim));
-}
-
-// Only on change: building these strings on each frame would reserve memory for nothing.
-void PlayerController::refresh_hud()
-{
-  lochas_label->set_text(save.endless() ? String::utf8("∞") : String::num_int64(save.lochas()));
-  cap->set_visible(save.worn() == ItemCatalog::CAP);
-  const ItemId item = save.quick_slots().current();
-  item_slot->show_item(item, item == NO_ITEM ? 0 : save.inventory().count(item), false);
-}
-
-void PlayerController::show_toast(const String & text)
-{
-  toast_label->set_text(text);
-  toast_label->set_visible(true);
-  toast_time = TOAST_TIME;
-}
-
 Vector3 PlayerController::root_motion_step(float delta) const
 {
   // Reading the curve on each tick instead of the mixer's per-render-frame delta: a tick
@@ -1186,8 +445,7 @@ Vector3 PlayerController::root_motion_step(float delta) const
 
 void PlayerController::start_flourish(const StringName & clip, float time)
 {
-  play(clip, BLEND_TO_FLOURISH);
-  animator->set_speed_scale(1.f);
+  (void)clip;
   flourish_time = time;
 }
 
@@ -1209,27 +467,15 @@ void PlayerController::update_locomotion_clip(float speed, bool grounded, float 
   const bool strafing = !strafe.is_empty();
   const bool striding = is_stride(current_clip);
   const bool fast = speed > run_speed * BRAKE_SPEED;
-  // Pushing against a wall stays idle, or the start would replay on every failed step.
-  if (moving && push >= FULL_PUSH && current_clip == idle_clip && !is_on_wall() && !strafing)
-    start_flourish(run_start_clip, RUN_START_TIME);
-  else if (!moving && fast && (striding || current_clip == run_start_clip))
-  {
-    start_flourish(run_stop_clip, RUN_STOP_TIME);
-    kick_dust(get_global_position());
-    step_sound->play();
-  }
-  else if (reversing && fast && striding)
-  {
-    start_flourish(run_turn_clip, RUN_TURN_TIME);
-    kick_dust(get_global_position());
-    step_sound->play();
-  }
-
   flourish_time = MAX(flourish_time - delta, 0.f);
-  const bool changed_mind = (current_clip == run_stop_clip && moving) || (current_clip == run_start_clip && !moving);
-  if (flourish_time > 0.f && !changed_mind)
-    return;
-  flourish_time = 0.f;
+  // Keep tactile brake/turn dust & footstep audio while crossfading directly between
+  // UAL locomotion clips (skipping mismatched legacy procedural start/stop/turn clips).
+  if (flourish_time <= 0.f && fast && striding && (!moving || reversing))
+  {
+    flourish_time = BRAKE_DUST_COOLDOWN;
+    kick_dust(get_global_position());
+    step_sound->play();
+  }
 
   const bool running = speed > RUN_THRESHOLD;
   const bool sprinting = !strafing && speed > (run_speed + SPRINT_SPEED) * 0.5f;
@@ -1318,20 +564,69 @@ void PlayerController::turn_model(float delta, float speed)
 
 void PlayerController::update_camera(float delta)
 {
+  if (dialogue_npc != nullptr)
+  {
+    const Vector3 player_pos = get_global_transform_interpolated().origin;
+    const Vector3 npc_pos = dialogue_npc->get_global_position();
+    Vector3 to_npc = (npc_pos - player_pos).slide(UP);
+    if (to_npc.length_squared() < 0.001f)
+      to_npc = MODEL_FORWARD.rotated(UP, facing_yaw);
+    else
+      to_npc = to_npc.normalized();
+    const Vector3 side = UP.cross(to_npc).normalized();
+
+    // Shot-reverse-shot on the same side of the 180-degree line:
+    // NPC speaking -> camera on player's side looking at NPC's face with both in frame.
+    // Player speaking -> camera on NPC's side looking back at player's face with both in frame.
+    const float c = Math::cos(DIALOGUE_SIDE_ANGLE);
+    const float s = Math::sin(DIALOGUE_SIDE_ANGLE);
+    const Vector3 speaker_pos = dialogue_npc_speaks ? npc_pos : player_pos;
+    const Vector3 listener_pos = dialogue_npc_speaks ? player_pos : npc_pos;
+    const Vector3 focus = speaker_pos.lerp(listener_pos, 0.24f) + UP * DIALOGUE_FOCUS_HEIGHT;
+    const Vector3 cam_dir = (dialogue_npc_speaks ? (-to_npc * c + side * s) : (to_npc * c + side * s)).normalized();
+    const float target_cam_yaw = Math::atan2(cam_dir.x, cam_dir.z);
+
+    const float blend = damp(DIALOGUE_CAMERA_FOLLOW, delta);
+    camera_focus = camera_focus.lerp(focus, blend);
+    camera_yaw = Math::lerp_angle(camera_yaw, target_cam_yaw, blend);
+    camera_pitch = Math::lerp(camera_pitch, DIALOGUE_PITCH, blend);
+    spring_arm->set_length(Math::lerp(spring_arm->get_length(), DIALOGUE_SPRING_LENGTH, blend));
+    camera->set_fov(Math::lerp(camera->get_fov(), DIALOGUE_FOV, blend));
+    camera_pivot->set_global_position(camera_focus);
+    camera_pivot->set_rotation(Vector3(camera_pitch, camera_yaw, 0));
+    camera->set_h_offset(0.f);
+    camera->set_v_offset(0.f);
+    return;
+  }
+
   const CombatTarget * locked = locked_target();
   if (locked == nullptr)
   {
     const Vector2 look = Input::get_singleton()->get_vector(camera_left, camera_right, camera_up, camera_down);
+    if (look.length_squared() > 0.01f)
+    {
+      dialogue_exit_blend = 0.f;
+      if (tutorial != nullptr)
+        tutorial->notify_look(look.length() * CAMERA_STICK_SPEED * delta);
+    }
     camera_yaw -= look.x * CAMERA_STICK_SPEED * delta;
     camera_pitch -= look.y * CAMERA_STICK_SPEED * delta;
+    if (dialogue_exit_blend > 0.f)
+    {
+      dialogue_exit_blend = MAX(0.f, dialogue_exit_blend - delta);
+      const float back = damp(DIALOGUE_CAMERA_FOLLOW, delta);
+      camera_yaw = Math::lerp_angle(camera_yaw, saved_camera_yaw, back);
+      camera_pitch = Math::lerp(camera_pitch, saved_camera_pitch, back);
+    }
   }
   camera_pitch = CLAMP(camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH);
 
   const Vector3 focus = get_global_transform_interpolated().origin + UP * CAMERA_HEIGHT;
   camera_focus = camera_focus.lerp(focus, damp(CAMERA_FOLLOW, delta));
+  spring_arm->set_length(Math::lerp(spring_arm->get_length(), base_spring_length, damp(DIALOGUE_CAMERA_FOLLOW, delta)));
   if (locked != nullptr)
   {
-    const Vector3 offset = locked->get_global_position() + UP * LOCK_HEIGHT - camera_focus;
+    const Vector3 offset = locked->aim_point() - camera_focus;
     const float gap = offset.slide(UP).length();
     if (gap > LOCK_MIN_CAMERA_GAP)
       camera_yaw = Math::lerp_angle(camera_yaw, Math::atan2(-offset.x, -offset.z), damp(LOCK_CAMERA_FOLLOW, delta));
@@ -1344,8 +639,10 @@ void PlayerController::update_camera(float delta)
   const float real_delta = delta / static_cast<float>(Engine::get_singleton()->get_time_scale());
   camera_shake = MAX(camera_shake - SHAKE_FADE * real_delta, 0.f);
   camera_kick = MAX(camera_kick - KICK_FADE * real_delta, 0.f);
-  camera->set_fov(base_fov - camera_kick * camera_kick * KICK_FOV);
+  const float wanted_fov = base_fov - camera_kick * camera_kick * KICK_FOV;
+  camera->set_fov(Math::lerp(camera->get_fov(), wanted_fov, damp(DIALOGUE_CAMERA_FOLLOW, delta)));
   const float reach = camera_shake * camera_shake * SHAKE_SIZE;
   camera->set_h_offset(UtilityFunctions::randf_range(-reach, reach));
   camera->set_v_offset(UtilityFunctions::randf_range(-reach, reach));
 }
+

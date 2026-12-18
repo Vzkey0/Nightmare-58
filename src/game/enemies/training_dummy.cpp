@@ -72,7 +72,10 @@ void TrainingDummy::_process(double delta_time)
 
 void TrainingDummy::update_attack(float delta)
 {
-  const bool close = player != nullptr && player->get_global_position().distance_to(get_global_position()) < ATTACK_RANGE;
+  constexpr float ATTACK_RANGE_SQ = ATTACK_RANGE * ATTACK_RANGE;
+  constexpr float SWING_REACH_SQ = SWING_REACH * SWING_REACH;
+  const float dist_sq = player != nullptr ? player->get_global_position().distance_squared_to(get_global_position()) : ATTACK_RANGE_SQ + 1.f;
+  const bool close = player != nullptr && dist_sq < ATTACK_RANGE_SQ;
   attack_wait = MAX(attack_wait - delta, 0.f);
   const bool attacking = attack_time > 0.f || (close && attack_wait == 0.f);
   if (attacking && !health.dead())
@@ -80,7 +83,7 @@ void TrainingDummy::update_attack(float delta)
     const float previous = attack_time;
     attack_time += delta;
     const bool struck = previous < WINDUP_TIME && attack_time >= WINDUP_TIME;
-    if (struck && player->get_global_position().distance_to(get_global_position()) < SWING_REACH)
+    if (struck && dist_sq < SWING_REACH_SQ)
       player->take_hit(SWING_DAMAGE, get_global_position());
   }
   else

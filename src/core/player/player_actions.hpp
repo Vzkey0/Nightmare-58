@@ -1,9 +1,9 @@
 #pragma once
 
-#include <list.hpp>
+#include <array.hpp>
 #include <queue.hpp>
 
-#include <core/stamina.hpp>
+#include <core/combat/stamina.hpp>
 
 // Attack, Attack2 and Attack3 stay together: PlayerController::attack_clip follows this order.
 enum class PlayerAction { None, Dodge, Attack, Attack2, Attack3, Jump, AirAttack, RollAttack, RunAttack, HeavyAttack, Hurt, Dead, UseItem, Throw, Catch };
@@ -67,6 +67,7 @@ public:
   // The caller plays the clip: these interrupt anything, and drop what was queued.
   void hurt() { interrupt(PlayerAction::Hurt); }
   void die() { interrupt(PlayerAction::Dead); }
+  void cancel() { interrupt(PlayerAction::None); }
   void revive();
 
   // While the machete flies, any press that needs it is dropped: there is nothing to swing.
@@ -81,6 +82,7 @@ public:
   float stamina_ratio() const { return stamina.ratio(); }
   bool winded() const { return stamina.winded(); }
   void set_stamina_regen(float scale) { stamina.set_regen_scale(scale); }
+  void refill_stamina() { stamina.restore(); }
 
   bool invulnerable() const
   {
@@ -129,8 +131,8 @@ private:
   float interrupt_time(PlayerAction pressed) const;
   void interrupt(PlayerAction forced);
 
-  // A list so a weapon upgrade can append a step.
-  Designar::SLList<PlayerAction> combo;
+  // J-024: fixed 3-step light combo chain; FixedArray keeps steps contiguous with O(1) indexed access.
+  Designar::FixedArray<PlayerAction> combo;
 
   // J-004: small fixed capacity, so reads and writes never reserve memory.
   Designar::FixedQueue<Press, BUFFER_SIZE> buffer;

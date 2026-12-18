@@ -18,7 +18,11 @@ public:
     gap = GAP;
   }
 
-  void give_back() { --used; }
+  void give_back()
+  {
+    if (used > 0)
+      --used;
+  }
 
 private:
   int used = 0;

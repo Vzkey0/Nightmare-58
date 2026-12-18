@@ -2,13 +2,10 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b4u1oiitxu2vt"
+uid="uid://fyhy58aqb776"
 path="res://.godot/imported/family_photo_photo_front.png-e74cb48d4557d83c223be764650922f0.ctex"
 metadata={
 "vram_texture": false
-}
-generator_parameters={
-"md5": "5a6535d70735512857cbcac8db0ce6cc"
 }
 
 [deps]
@@ -26,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

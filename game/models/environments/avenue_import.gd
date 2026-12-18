@@ -1,12 +1,15 @@
 @tool
 extends EditorScenePostImport
 
-# Faces the player can never see were removed from the mesh, so shells must cast shadows
-# from both sides. The backdrop is too far away to shadow the street.
+# Faces the player can never see were removed from the mesh, so shells cast shadows from both sides.
+# Backdrops and flat ground slabs never need to cast shadows, saving major GPU shadow-pass cost.
 func _post_import(scene: Node) -> Object:
 	for mesh_instance: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
-		if mesh_instance.name.begins_with("backdrop"):
+		var lower := mesh_instance.name.to_lower()
+		if lower.begins_with("backdrop") or lower == "ground" or lower.ends_with("_ground"):
 			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif lower.begins_with("vegetation") or lower.ends_with("_flora") or lower.ends_with("_fences"):
+			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		else:
 			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 		for surface in mesh_instance.mesh.get_surface_count():

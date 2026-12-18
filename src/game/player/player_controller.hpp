@@ -1,5 +1,6 @@
 #pragma once
 
+#include <godot_cpp/classes/tween.hpp>
 #include <godot_cpp/classes/animation.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
 #include <godot_cpp/classes/audio_stream_player.hpp>
@@ -13,24 +14,35 @@
 #include <godot_cpp/classes/standard_material3d.hpp>
 #include <godot_cpp/classes/node2d.hpp>
 #include <godot_cpp/classes/shape_cast3d.hpp>
+#include <godot_cpp/classes/spring_arm3d.hpp>
 #include <godot_cpp/variant/string_name.hpp>
+#include <godot_cpp/variant/typed_array.hpp>
+
+#include <game/ui/key_button.hpp>
 
 #include <core/ai/attack_turns.hpp>
-#include <core/health.hpp>
-#include <core/health_trail.hpp>
-#include <core/lock_on.hpp>
+#include <core/ai/combat_profile.hpp>
+#include <core/combat/health.hpp>
+#include <core/combat/health_trail.hpp>
+#include <core/combat/lock_on.hpp>
 #include <core/player/player_actions.hpp>
 #include <core/player/rage.hpp>
-#include <core/status_effects.hpp>
+#include <core/combat/status_effects.hpp>
 #include <core/progression/player_progress.hpp>
 
 class Chapel;
+class CombatProfileOverlay;
 class CombatTarget;
+class DialogueBox;
+class DialogueNpc;
 class GameMenu;
+class LevelTransition;
 class LostLochas;
 class Merchant;
+class ShortcutGate;
 class StatBar;
 class ThrownMachete;
+class TutorialOverlay;
 class WeaponTrail;
 
 // Translates input and animation into movement; the rules live in PlayerActions.
@@ -62,22 +74,49 @@ public:
   int respawn_count() const { return respawns; } // Enemies go back to their places on each one.
 
   const PlayerProgress & progress() const { return save; }
+  CombatProfile & combat_profile_data() { return combat_profile; }
+  const CombatProfile & combat_profile_data() const { return combat_profile; }
+  void mark_combat_profile_dirty() { profile_dirty = true; }
+  void flush_combat_profile();
+  bool reload_combat_profile();
   void earn(int lochas);
   void pick_up(const godot::String & item_key, int amount, int pickup_id);
   void set_nearby_chapel(Chapel * chapel);
+  void set_nearby_npc(DialogueNpc * npc);
   void rest();
+  bool has_chapel_teleport() const;
+  godot::String chapel_teleport_label() const;
+  void teleport_from_chapel();
   void recover_lochas();
   bool raise_stat(Stat stat);
   Zone chapel_zone() const; // The zone whose prices apply at the chapel the player stands in.
   void set_nearby_merchant(Merchant * merchant);
+  void talk_to_merchant();
+  void set_nearby_gate(ShortcutGate * gate);
+  void set_nearby_transition(LevelTransition * transition);
+  void save_progress();
+  void remember(int id); // Saves a one-time world change, such as an opened gate, as a pickup bit.
+  void unlock_bestiary(const char * key);
+  bool is_bestiary_unlocked(int entry_index) const;
   Zone merchant_zone() const;
   bool buy(ItemId item);
   bool sell(ItemId item);
   bool learn(int skill);
   bool wear(ItemId item);
+  bool carry(ItemId item);
+  bool select_quick_item(ItemId item);
 
   // For a boss: beating it stops inflation in its zone.
   void freeze_inflation(Zone zone);
+
+  // In-game cutscene handoff (e.g., El Silbón's intro & victory sequences).
+  void set_cutscene_active(bool active);
+  bool is_cutscene_active() const { return cutscene_active; }
+  void face_towards(const godot::Vector3 & world_point);
+  void align_camera_towards(const godot::Vector3 & world_point);
+  DialogueBox * dialogue_box() const { return dialogue; }
+  godot::Camera3D * player_camera() const { return camera; }
+  void show_tutorial_toast(const godot::String & text) { show_toast(text); }
 
   // Called by the machete in the air.
   void throw_hit(CombatTarget * target, const godot::Vector3 & point);
@@ -102,12 +141,22 @@ private:
   void kick_dust(const godot::Vector3 & where);
   void feel_hit(int damage);
   void end_hitstop();
+  void setup_death_ui();
+  void begin_revive();
+  void on_revive_gui_input(const godot::Ref<godot::InputEvent> & event);
+  void on_revive_hover(bool hovering);
+  void finish_chapel_teleport(const godot::String & target_scene);
   void respawn();
   void apply_stats();
   void place_at_saved_chapel();
   void drop_lochas();
   void clear_dropped_lochas();
   void read_item_input();
+  void refresh_prompt();
+  void talk_to_npc();
+  void start_merchant_intro();
+  void begin_dialogue_camera(godot::Node3D * npc);
+  void end_dialogue_camera();
   void use_item();
   void launch_machete();
   void drop_thrown_machete();
@@ -115,26 +164,33 @@ private:
   void update_hud(float delta);
   void update_coat(float delta);
   void update_rage(float delta);
+  void update_combat_profile(float delta);
+  godot::Color weapon_vfx_color() const;
   float blow_scale() const;
   void dealt(int damage);
+  int blow_on(const CombatTarget * target, float damage) const;
+  void coat_target(CombatTarget * target) const;
   void refresh_hud();
+  bool prefer_npc_over_chapel() const;
   void show_toast(const godot::String & text);
+  void show_lochas(float value);
 
   CombatTarget * locked_target() const;
   float yaw_towards(const godot::Node3D * node) const;
   bool sees(const CombatTarget * target) const;
   float view_side(const CombatTarget * target) const;
-  void gather_lock_candidates();
+  godot::TypedArray<godot::Node> gather_lock_candidates();
   void lock_nearest();
   void lock_onto(CombatTarget * target);
   void switch_lock(int direction);
   void release_lock();
-  void update_lock(float delta);
+  void update_lock(float delta, bool allow_input);
 
   static constexpr int ATTACK_CLIPS = 3;
 
   PlayerActions actions;
   PlayerProgress save;
+  CombatProfile combat_profile;
   Health health{PlayerStats::BASE_HEALTH};
   HealthTrail health_trail;
   LockOnList lock_candidates;
@@ -144,6 +200,7 @@ private:
 
   godot::Node3D * model = nullptr;
   godot::Node3D * camera_pivot = nullptr;
+  godot::SpringArm3D * spring_arm = nullptr;
   godot::Camera3D * camera = nullptr;
   godot::AnimationPlayer * animator = nullptr;
   godot::ShapeCast3D * hitbox = nullptr;
@@ -158,13 +215,20 @@ private:
   godot::AudioStreamPlayer * step_sound = nullptr;
   godot::Control * hud_panel = nullptr;
   godot::Control * death_screen = nullptr;
+  godot::Control * revive_button = nullptr;
+  godot::Control * respawn_blackout = nullptr;
   StatBar * health_bar = nullptr;
   StatBar * stamina_bar = nullptr;
   StatBar * rage_bar = nullptr;
   godot::MeshInstance3D * body_mesh = nullptr;
   godot::Ref<godot::StandardMaterial3D> rage_material;
+  godot::CPUParticles3D * rage_aura = nullptr;
   godot::Node2D * lock_marker = nullptr;
   godot::Label * lochas_label = nullptr;
+  godot::Label * level_label = nullptr;
+  godot::Ref<godot::Tween> lochas_tween;
+  float lochas_shown = 0.f;
+  int lochas_target = -1; // None yet: the first count is shown at once.
   godot::Node3D * cup = nullptr;
   godot::Node3D * candle = nullptr;
   godot::Node3D * cap = nullptr;
@@ -174,12 +238,34 @@ private:
   ThrownMachete * thrown = nullptr;
   godot::Ref<godot::StandardMaterial3D> coat_material;
   ItemSlot * item_slot = nullptr;
-  godot::Label * prompt_label = nullptr;
+  ItemSlot * keepsake_slot = nullptr;
+  godot::Label * quick_item_label = nullptr;
+  godot::Ref<godot::Tween> item_slot_tween;
+  KeyButton * prompt_label = nullptr;
   godot::Label * toast_label = nullptr;
+  godot::Ref<godot::Tween> toast_tween;
   GameMenu * menu = nullptr;
+  DialogueBox * dialogue = nullptr;
+  TutorialOverlay * tutorial = nullptr;
+  CombatProfileOverlay * profile_overlay = nullptr;
   Chapel * nearby_chapel = nullptr;
+  DialogueNpc * nearby_npc = nullptr;
   Merchant * nearby_merchant = nullptr;
+  ShortcutGate * nearby_gate = nullptr;
+  LevelTransition * nearby_transition = nullptr;
   LostLochas * dropped_lochas = nullptr;
+  godot::Node3D * dialogue_npc = nullptr;
+  bool dialogue_npc_speaks = true;
+  bool dialogue_repositioning = false;
+  godot::Vector3 dialogue_stand_target;
+  float dialogue_reposition_timer = 0.f;
+  bool cutscene_active = false;
+  uint64_t cutscene_closed_frame = 0;
+  float saved_camera_yaw = 0.f;
+  float saved_camera_pitch = -0.2f;
+  float dialogue_exit_blend = 0.f;
+  float base_spring_length = 3.4f;
+  int merchant_chat_index = 0;
 
   // Must match RUN_SPEED in animate_protagonist.py, or the feet slide.
   float run_speed = 4.6f;
@@ -193,7 +279,7 @@ private:
   float vertical_speed = 0.f;
   float air_time = 0.f;
   float land_time = 0.f;
-  float flourish_time = 0.f; // Left of a clip that plays once over the stride: start, stop or turn.
+  float flourish_time = 0.f; // Cooldown between hard brake/turn dust puffs.
   float step_scale = 1.f;
   int stride_half = 0;
   float camera_yaw = 0.f;
@@ -203,11 +289,19 @@ private:
   float base_fov = 65.f;
   godot::Vector3 camera_focus;
   godot::Vector3 spawn_point;
-  float respawn_time = 0.f;
+  enum class DeathPhase { Alive, WaitingRevive, Blackout, FadeIn };
+  DeathPhase death_phase = DeathPhase::Alive;
+  float death_timer = 0.f;
+  bool teleporting_chapel = false;
   int respawns = 0;
   float regen_carry = 0.f; // Health comes in whole points; a slow rate adds up across ticks.
+  float profile_sample_timer = 0.f;
+  float profile_flush_timer = 0.f;
+  bool profile_dirty = false;
   float toast_time = 0.f;
   ItemId item_in_use = NO_ITEM;
+  float feast_time = 0.f; // Left of the hallaca's healing.
+  float sweet_time = 0.f; // Left of the papelón's quick breath.
 
   uint64_t lock_id = 0; // An id and not a pointer: a target may be freed while locked.
   float lock_hidden_time = 0.f;

@@ -6,15 +6,19 @@
 
 #include <core/ai/attack_turns.hpp>
 #include <core/ai/behavior_tree.hpp>
+#include <core/ai/combat_profile.hpp>
 #include <core/ai/enemy_actions.hpp>
-#include <core/distance.hpp>
-#include <core/health.hpp>
-#include <core/health_trail.hpp>
-#include <core/lock_on.hpp>
-#include <core/menu_stack.hpp>
+#include <core/ai/silbon_ai.hpp>
+#include <core/combat/distance.hpp>
+#include <core/combat/health.hpp>
+#include <core/combat/health_trail.hpp>
+#include <core/combat/lock_on.hpp>
+#include <core/ui/menu_stack.hpp>
 #include <core/player/player_actions.hpp>
 #include <core/player/rage.hpp>
 #include <core/player/thrown_weapon.hpp>
+#include <core/progression/bestiary.hpp>
+#include <core/progression/boss_records.hpp>
 #include <core/progression/inflation.hpp>
 #include <core/progression/inventory.hpp>
 #include <core/progression/item_catalog.hpp>
@@ -23,8 +27,9 @@
 #include <core/progression/player_progress.hpp>
 #include <core/progression/quick_slots.hpp>
 #include <core/progression/skill_tree.hpp>
-#include <core/stamina.hpp>
-#include <core/status_effects.hpp>
+#include <core/combat/stamina.hpp>
+#include <core/combat/status_effects.hpp>
+#include <core/world/world_tree.hpp>
 
 static void test_skill_tree()
 {
@@ -52,6 +57,30 @@ static void test_skill_tree()
   assert(points == 0);
   assert(!tree.unlock(3, points));
   assert(!tree.is_unlocked(3));
+}
+
+static void test_skill_layout()
+{
+  // Machete: Filo -> II -> III, Grasa -> Fuego / Hielo, Técnica -> Lanzar / Arrechera.
+  const SkillTree tree = make_machete_tree();
+  const Designar::DynArray<SkillSlot> slots = tree.layout();
+  assert(slots.size() == MacheteSkill::COUNT);
+  assert(slots[0].id == MacheteSkill::MACHETE && slots[0].branch == -1 && slots[0].unlocked);
+
+  auto find = [&](int id) {
+    for (Designar::nat_t i = 0; i < slots.size(); ++i)
+      if (slots[i].id == id)
+        return slots[i];
+    assert(false);
+    return slots[0];
+  };
+  assert(find(MacheteSkill::EDGE_1).branch == 0 && find(MacheteSkill::EDGE_3).depth == 3);
+  assert(find(MacheteSkill::EDGE_3).parent == MacheteSkill::EDGE_2);
+  assert(find(MacheteSkill::FIRE).branch == 1 && find(MacheteSkill::FIRE).column == 0.f);
+  assert(find(MacheteSkill::ICE).column == 1.f);
+  assert(find(MacheteSkill::GREASE).column == 0.5f); // Centered over Fuego and Hielo.
+  assert(find(MacheteSkill::RAGE).branch == 2 && find(MacheteSkill::RAGE).cost == 160);
+  assert(!find(MacheteSkill::RAGE).unlocked);
 }
 
 static BehaviorTree::AttackQueue make_attacks(int id)
@@ -121,13 +150,21 @@ static void test_skeleton_tree()
 {
   BehaviorTree::AttackQueue melee = make_attacks(1);
   melee.put(Attack{2});
-  BehaviorTree tree = BehaviorTree::skeleton(melee, make_attacks(3));
+  BehaviorTree tree = BehaviorTree::skeleton(BehaviorTree::AttackQueue(), melee, make_attacks(3));
 
   EnemyContext context{1.f, DistanceRange::Near};
   assert(tree.decide(context).action == BehaviorAction::Melee);
   assert(tree.decide(context).attack_id == 1);
   tree.commit(tree.decide(context));
   assert(tree.decide(context).attack_id == 2);
+
+  // Without fury attacks, low health changes nothing; a boss swaps to its fury ones.
+  context.health_ratio = 0.2f;
+  assert(tree.decide(context).action == BehaviorAction::Melee);
+  BehaviorTree boss = BehaviorTree::skeleton(make_attacks(4), make_attacks(1), make_attacks(3));
+  assert(boss.decide(context).action == BehaviorAction::Fury && boss.decide(context).attack_id == 4);
+  context.health_ratio = 1.f;
+  assert(boss.decide(context).attack_id == 1);
 
   context.range = DistanceRange::Medium;
   assert(tree.decide(context).action == BehaviorAction::Charge);
@@ -182,8 +219,32 @@ static void run_enemy(EnemyActions & actions, float seconds)
 
 static void test_enemy_attack()
 {
+  for (int id = 0; id < static_cast<int>(EnemyAction::None); ++id)
+  {
+    const EnemyTiming & attack = EnemyActions::timing(static_cast<EnemyAction>(id));
+    // Each blow after the one before, and it commits before the last one.
+    float last = attack.hit_start;
+    for (int i = 0; i < EnemyTiming::MAX_AGAIN && attack.again[i] > 0.f; ++i)
+    {
+      assert(attack.again[i] > last + (attack.hit_end - attack.hit_start));
+      last = attack.again[i];
+    }
+    assert(attack.track_end < last && attack.hit_start < attack.hit_end && last + attack.hit_end - attack.hit_start < attack.duration);
+    assert(attack.damage > 0);
+  }
+
+  // A combo lands each blow in its own window and turns to the player between them.
+  const EnemyTiming & maul = EnemyActions::timing(EnemyAction::Maul);
+  assert(EnemyActions::window_at(maul, maul.hit_start) == 0);
+  assert(EnemyActions::window_at(maul, maul.hit_end + 0.05f) == -1);
+  assert(EnemyActions::window_at(maul, maul.again[0] + 0.01f) == 1);
+  EnemyActions combo;
+  combo.start(EnemyAction::Maul);
+  run_enemy(combo, maul.hit_start + 0.02f);
+  assert(combo.hitting() && !combo.tracking());
+  run_enemy(combo, maul.hit_end - maul.hit_start + 0.05f);
+  assert(!combo.hitting() && combo.tracking());
   const EnemyTiming & chop = EnemyActions::timing(EnemyAction::Chop);
-  assert(chop.track_end < chop.hit_start && chop.hit_start < chop.hit_end && chop.hit_end < chop.duration);
 
   EnemyActions actions;
   assert(!actions.busy());
@@ -852,6 +913,43 @@ static void test_quick_slots()
   bag.remove(ItemCatalog::COFFEE, 2);
   slots.next(bag);
   assert(slots.current() == ItemCatalog::COFFEE);
+
+  // All 7 consumables fit together so late-game greases are never silently dropped.
+  const ItemId all_consumables[] = {
+    ItemCatalog::COFFEE,
+    ItemCatalog::CANDLE,
+    ItemCatalog::HALLACA,
+    ItemCatalog::PAPELON,
+    ItemCatalog::HOLY_WATER,
+    ItemCatalog::FIRE_GREASE,
+    ItemCatalog::ICE_GREASE,
+  };
+  Inventory full_bag;
+  QuickSlots full_slots;
+  for (ItemId id : all_consumables)
+  {
+    full_bag.add(id, 1);
+    full_slots.add(id);
+  }
+  assert(full_slots.available_count(full_bag) == 7);
+  for (ItemId id : all_consumables)
+    assert(full_slots.holds(id));
+
+  // Cycling with F reaches both greases.
+  bool saw_fire = false;
+  bool saw_ice = false;
+  for (int step = 0; step < 7; ++step)
+  {
+    saw_fire = saw_fire || full_slots.current() == ItemCatalog::FIRE_GREASE;
+    saw_ice = saw_ice || full_slots.current() == ItemCatalog::ICE_GREASE;
+    full_slots.next(full_bag);
+  }
+  assert(saw_fire && saw_ice);
+
+  // Direct selection from the bag puts the chosen grease in hand.
+  assert(full_slots.select(ItemCatalog::ICE_GREASE));
+  assert(full_slots.current() == ItemCatalog::ICE_GREASE);
+  assert(!full_slots.select(ItemCatalog::CAP));
 }
 
 static void test_loot_table()
@@ -900,6 +998,25 @@ static void test_raising_a_stat()
   assert(progress.raise(Stat::Power, Zone::Avenue));
   assert(progress.lochas() == 0);
   assert(progress.stats().level(Stat::Power) == 2);
+}
+
+static void test_stat_branches()
+{
+  PlayerProgress progress;
+  progress.earn(10000);
+  assert(!progress.raise(Stat::Regeneration, Zone::Avenue)); // Needs the first level of Vida.
+  assert(progress.raise(Stat::Health, Zone::Avenue));
+  assert(progress.raise(Stat::Regeneration, Zone::Avenue));
+  assert(progress.stats().opened(Stat::Speed) == false && progress.stats().opened(Stat::Power));
+
+  // Hero, then per branch: lead I, its levels II..V and the follower I..V hanging from lead I.
+  const Designar::DynArray<SkillSlot> slots = PlayerStats::tree().layout();
+  assert(slots.size() == 1 + STAT_COUNT * PlayerStats::MAX_LEVEL);
+  assert(slots[1].id == PlayerStats::node(Stat::Health, 1) && slots[1].column == 0.5f);
+  assert(slots[2].id == PlayerStats::node(Stat::Health, 2) && slots[2].column == 0.f);
+  assert(slots[6].id == PlayerStats::node(Stat::Regeneration, 1) && slots[6].parent == slots[1].id && slots[6].column == 1.f);
+  assert(slots[11].branch == 1 && PlayerStats::stat_of(slots[11].id) == Stat::Stamina);
+  assert(PlayerStats::level_of(PlayerStats::node(Stat::Power, 4)) == 4);
 }
 
 static void test_exchange_rate()
@@ -1018,7 +1135,7 @@ static void test_save_round_trip()
 {
   PlayerProgress saved;
   saved.earn(500);
-  saved.raise(Stat::Regeneration, Zone::Avenue);
+  saved.raise(Stat::Power, Zone::Avenue);
   saved.collect(ItemCatalog::COFFEE);
   saved.collect(ItemCatalog::CANDLE, 2);
   saved.collect(ItemCatalog::instance().find("family_photo"));
@@ -1034,7 +1151,7 @@ static void test_save_round_trip()
   assert(loaded.day() == 1);
   assert(loaded.chapel() == 2);
   assert(loaded.coffee_capacity() == PlayerProgress::START_COFFEE + 1);
-  assert(loaded.stats().level(Stat::Regeneration) == 1);
+  assert(loaded.stats().level(Stat::Power) == 1);
   assert(loaded.inventory().count(ItemCatalog::COFFEE) == PlayerProgress::START_COFFEE + 1);
   assert(loaded.inventory().count(ItemCatalog::CANDLE) == 2);
   assert(loaded.inventory().order(ItemCatalog::CANDLE) == saved.inventory().order(ItemCatalog::CANDLE));
@@ -1466,6 +1583,57 @@ static void test_wearing_the_cap()
   assert(loaded.from_text("nightmare58 3\nlochas 4\nwear old_hat\n") && loaded.worn() == NO_ITEM);
 }
 
+static void test_keepsakes()
+{
+  PlayerProgress progress;
+  assert(!progress.carry(ItemCatalog::VINYL)); // Not owned yet.
+  progress.collect(ItemCatalog::PHOTO);
+  assert(!progress.carry(ItemCatalog::PHOTO)); // Only sold, never carried.
+  assert(!progress.carry(ItemCatalog::CAP));
+
+  progress.collect(ItemCatalog::VINYL);
+  progress.collect(ItemCatalog::CARD);
+  progress.collect(ItemCatalog::TILE);
+  const float breath = progress.stamina_regen_scale();
+  assert(progress.carry(ItemCatalog::VINYL) && progress.keepsake() == ItemCatalog::VINYL);
+  assert(progress.stamina_regen_scale() == breath * PlayerProgress::VINYL_BREATH);
+  assert(progress.throw_scale() == 1.f && progress.bounty(30) == 30);
+
+  assert(progress.carry(ItemCatalog::CARD) && progress.keepsake() == ItemCatalog::CARD); // One at a time.
+  assert(progress.throw_scale() == PlayerProgress::CARD_THROW && progress.stamina_regen_scale() == breath);
+  assert(progress.carry(ItemCatalog::TILE) && progress.bounty(30) == 33 && progress.bounty(50) == 55);
+
+  PlayerProgress loaded;
+  assert(loaded.from_text(progress.to_text()) && loaded.keepsake() == ItemCatalog::TILE);
+  assert(!loaded.from_text("nightmare58 3\ncarry domino_tile\n")); // Carried but not in the bag.
+  assert(!loaded.from_text("nightmare58 3\nitem family_photo 1 0\ncarry family_photo\n"));
+
+  assert(progress.sell(ItemCatalog::TILE, Zone::Avenue) && progress.keepsake() == NO_ITEM); // Sold away.
+  assert(progress.carry(ItemCatalog::CARD) && progress.carry(ItemCatalog::CARD) && progress.keepsake() == NO_ITEM);
+}
+
+static void test_new_consumables()
+{
+  PlayerProgress progress;
+  assert(progress.inventory().count(ItemCatalog::HOLY_WATER) == 0);
+  progress.rest(0);
+  assert(progress.inventory().count(ItemCatalog::HOLY_WATER) == 1);
+  assert(progress.quick_slots().holds(ItemCatalog::HOLY_WATER));
+  progress.rest(0);
+  assert(progress.inventory().count(ItemCatalog::HOLY_WATER) == 1); // One at a time from the priest.
+
+  bool sold = false;
+  bool hallaca_sold = false;
+  const Designar::DynArray<ItemId> stock = progress.shop_stock();
+  for (Designar::nat_t i = 0; i < stock.size(); ++i)
+  {
+    sold = sold || stock[i] == ItemCatalog::PAPELON;
+    hallaca_sold = hallaca_sold || stock[i] == ItemCatalog::HALLACA || stock[i] == ItemCatalog::HOLY_WATER;
+  }
+  assert(sold && !hallaca_sold);
+  assert(progress.collect(ItemCatalog::HALLACA) == 1 && progress.quick_slots().holds(ItemCatalog::HALLACA));
+}
+
 static void test_endless_lochas()
 {
   PlayerProgress progress;
@@ -1486,6 +1654,467 @@ static void test_endless_lochas()
   assert(loaded.from_text(normal.to_text()) && !loaded.endless());
 }
 
+static void test_silbon_timings()
+{
+  // Every clip duration and hit window matches art/characters/animate_silbon.py (30 fps).
+  const EnemyTiming & rake = EnemyActions::timing(EnemyAction::SilbonRake);
+  assert(rake.duration > 1.52f && rake.duration < 1.55f);
+  assert(EnemyActions::window_at(rake, 0.70f) == 0);
+
+  const EnemyTiming & slam = EnemyActions::timing(EnemyAction::SackSlam);
+  assert(slam.duration > 2.19f && slam.duration < 2.21f);
+  assert(EnemyActions::window_at(slam, 1.0f) == 0);
+
+  const EnemyTiming & sweep = EnemyActions::timing(EnemyAction::SackSweep);
+  assert(sweep.duration > 1.99f && sweep.duration < 2.01f);
+  assert(EnemyActions::window_at(sweep, 0.80f) == 0);
+
+  const EnemyTiming & lunge = EnemyActions::timing(EnemyAction::SilbonLunge);
+  assert(lunge.duration > 2.12f && lunge.duration < 2.15f);
+  assert(EnemyActions::window_at(lunge, 1.0f) == 0);
+
+  const EnemyTiming & bone = EnemyActions::timing(EnemyAction::BoneThrow);
+  assert(bone.duration > 1.99f && bone.duration < 2.01f);
+  assert(EnemyActions::window_at(bone, 0.98f) == 0);
+
+  const EnemyTiming & scream = EnemyActions::timing(EnemyAction::Scream);
+  assert(scream.duration > 2.32f && scream.duration < 2.35f);
+  assert(EnemyActions::window_at(scream, 0.85f) == 0 && EnemyActions::window_at(scream, 1.40f) == 0);
+
+  // Flurry lands 3 distinct blows: rake (0.60s), backhand (0.97s), sack slam (1.60s).
+  const EnemyTiming & flurry = EnemyActions::timing(EnemyAction::Flurry);
+  assert(flurry.duration > 2.79f && flurry.duration < 2.81f);
+  assert(EnemyActions::window_at(flurry, 0.62f) == 0);
+  assert(EnemyActions::window_at(flurry, 0.80f) == -1);
+  assert(EnemyActions::window_at(flurry, 0.99f) == 1);
+  assert(EnemyActions::window_at(flurry, 1.30f) == -1);
+  assert(EnemyActions::window_at(flurry, 1.62f) == 2);
+
+  // Whistle (3.0s) and Enrage (3.2s) are non-attacking busy actions that finish cleanly.
+  EnemyActions actions;
+  actions.start(EnemyAction::Whistle);
+  assert(actions.busy() && !actions.attacking());
+  run_enemy(actions, 2.8f);
+  assert(actions.busy());
+  run_enemy(actions, 0.3f);
+  assert(!actions.busy());
+
+  actions.start(EnemyAction::Enrage);
+  assert(actions.busy() && !actions.attacking());
+  run_enemy(actions, 3.0f);
+  assert(actions.busy());
+  run_enemy(actions, 0.3f);
+  assert(!actions.busy());
+}
+
+static void test_silbon_phases()
+{
+  assert(SilbonAI::phase_for(1.0f) == SilbonPhase::Phase1);
+  assert(SilbonAI::phase_for(0.66f) == SilbonPhase::Phase1);
+  assert(SilbonAI::phase_for(0.659f) == SilbonPhase::Phase2);
+  assert(SilbonAI::phase_for(0.33f) == SilbonPhase::Phase2);
+  assert(SilbonAI::phase_for(0.329f) == SilbonPhase::Phase3);
+  assert(SilbonAI::phase_for(0.0f) == SilbonPhase::Phase3);
+
+  // Phase 1 unlocks base kit only; Phase 2 adds Flurry; Phase 3 adds Scream.
+  assert(SilbonAI::unlocked_in(EnemyAction::SilbonRake, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::SackSlam, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::SackSweep, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::SilbonLunge, SilbonPhase::Phase1));
+  assert(SilbonAI::unlocked_in(EnemyAction::BoneThrow, SilbonPhase::Phase1));
+  assert(!SilbonAI::unlocked_in(EnemyAction::Flurry, SilbonPhase::Phase1));
+  assert(!SilbonAI::unlocked_in(EnemyAction::Scream, SilbonPhase::Phase1));
+
+  assert(SilbonAI::unlocked_in(EnemyAction::Flurry, SilbonPhase::Phase2));
+  assert(!SilbonAI::unlocked_in(EnemyAction::Scream, SilbonPhase::Phase2));
+  assert(SilbonAI::unlocked_in(EnemyAction::Flurry, SilbonPhase::Phase3));
+  assert(SilbonAI::unlocked_in(EnemyAction::Scream, SilbonPhase::Phase3));
+
+  // Aggressiveness escalates monotonically across phases.
+  assert(SilbonAI::haste_for(SilbonPhase::Phase1) < SilbonAI::haste_for(SilbonPhase::Phase2));
+  assert(SilbonAI::haste_for(SilbonPhase::Phase2) < SilbonAI::haste_for(SilbonPhase::Phase3));
+  assert(SilbonAI::wait_min_for(SilbonPhase::Phase1) > SilbonAI::wait_min_for(SilbonPhase::Phase2));
+  assert(SilbonAI::wait_min_for(SilbonPhase::Phase2) > SilbonAI::wait_min_for(SilbonPhase::Phase3));
+  assert(SilbonAI::cooldown_scale_for(SilbonPhase::Phase1) > SilbonAI::cooldown_scale_for(SilbonPhase::Phase2));
+  assert(SilbonAI::cooldown_scale_for(SilbonPhase::Phase2) > SilbonAI::cooldown_scale_for(SilbonPhase::Phase3));
+
+  SilbonAI ai;
+  assert(ai.phase() == SilbonPhase::Phase1);
+  assert(!ai.check_phase_transition(0.80f));
+  assert(!ai.check_phase_transition(0.66f));
+  assert(ai.check_phase_transition(0.60f));
+  assert(ai.phase() == SilbonPhase::Phase2);
+  assert(!ai.check_phase_transition(0.50f)); // Does not re-trigger enrage inside Phase 2.
+  assert(!ai.check_phase_transition(0.90f)); // Never regresses without reset().
+  assert(ai.check_phase_transition(0.25f));
+  assert(ai.phase() == SilbonPhase::Phase3);
+  assert(!ai.check_phase_transition(0.10f));
+
+  // Reset restores Phase 1; a massive burst skipping Phase 2 transitions straight to Phase 3.
+  ai.reset();
+  assert(ai.phase() == SilbonPhase::Phase1);
+  assert(ai.check_phase_transition(0.20f));
+  assert(ai.phase() == SilbonPhase::Phase3);
+}
+
+static void test_silbon_heap_selection()
+{
+  SilbonAI ai;
+
+  // Far range selects BoneThrow; select_attack is pure until commit_attack.
+  assert(ai.select_attack(12.f) == EnemyAction::BoneThrow);
+  assert(ai.select_attack(12.f) == EnemyAction::BoneThrow);
+  ai.commit_attack(EnemyAction::BoneThrow);
+  assert(ai.cooldown_remaining(EnemyAction::BoneThrow) > 0.f);
+  assert(ai.select_attack(12.f) == EnemyAction::None); // Only ranged move is on cooldown.
+
+  // Mid range (7 m) selects Lunge while BoneThrow is on cooldown, and beyond max range yields None.
+  assert(ai.select_attack(7.f) == EnemyAction::SilbonLunge);
+  assert(ai.select_attack(30.f) == EnemyAction::None);
+
+  // Close range in Phase 1 picks among SackSlam, SackSweep, SilbonRake — never Flurry or Scream.
+  const EnemyAction first = ai.select_attack(3.2f);
+  assert(first == EnemyAction::SackSlam || first == EnemyAction::SackSweep || first == EnemyAction::SilbonRake);
+  ai.commit_attack(first);
+  const EnemyAction second = ai.select_attack(3.2f);
+  assert(second != first && second != EnemyAction::None);
+  assert(second != EnemyAction::Flurry && second != EnemyAction::Scream);
+  ai.commit_attack(second);
+  const EnemyAction third = ai.select_attack(3.2f);
+  assert(third != first && third != second && third != EnemyAction::None);
+  assert(third != EnemyAction::Flurry && third != EnemyAction::Scream);
+  ai.commit_attack(third);
+  assert(ai.select_attack(3.2f) == EnemyAction::None); // All 3 close Phase 1 moves on cooldown.
+
+  // Advancing time restores cooldowns.
+  ai.update(10.f);
+  assert(ai.cooldown_remaining(EnemyAction::BoneThrow) == 0.f);
+  assert(ai.select_attack(12.f) == EnemyAction::BoneThrow);
+
+  // Phase 2 unlocks Flurry and gives it top close-range priority in the DeSiGNAR heap.
+  assert(ai.check_phase_transition(0.55f));
+  assert(ai.select_attack(3.0f) == EnemyAction::Flurry);
+  ai.commit_attack(EnemyAction::Flurry);
+  const float p2_cd = ai.cooldown_remaining(EnemyAction::Flurry);
+  assert(p2_cd < SilbonAI::spec_of(EnemyAction::Flurry).cooldown);
+
+  // Phase 3 unlocks Scream (AoE) and prioritizes it immediately at close-to-mid range.
+  assert(ai.check_phase_transition(0.25f));
+  assert(ai.select_attack(3.2f) == EnemyAction::Scream);
+  ai.commit_attack(EnemyAction::Scream);
+  assert(ai.cooldown_remaining(EnemyAction::Scream) < SilbonAI::spec_of(EnemyAction::Scream).cooldown);
+
+  // Inverted whistle: louder as distance increases, faint when right beside the player.
+  assert(SilbonAI::inverted_whistle_gain(0.f) == SilbonAI::WHISTLE_MIN_GAIN);
+  assert(SilbonAI::inverted_whistle_gain(SilbonAI::WHISTLE_NEAR_DISTANCE) == SilbonAI::WHISTLE_MIN_GAIN);
+  assert(SilbonAI::inverted_whistle_gain(10.f) < SilbonAI::inverted_whistle_gain(18.f));
+  assert(SilbonAI::inverted_whistle_gain(18.f) < SilbonAI::inverted_whistle_gain(SilbonAI::WHISTLE_FAR_DISTANCE));
+  assert(SilbonAI::inverted_whistle_gain(40.f) == SilbonAI::WHISTLE_MAX_GAIN);
+  assert(SilbonAI::inverted_whistle_db(4.f) < SilbonAI::inverted_whistle_db(15.f));
+  assert(SilbonAI::inverted_whistle_db(15.f) < SilbonAI::inverted_whistle_db(26.f));
+}
+
+static void test_combat_profile_adaptation()
+{
+  // Empty / early profile stays Balanced with zero bonuses.
+  CombatProfile fresh;
+  const CombatAnalysis fresh_res = fresh.analyze();
+  assert(fresh_res.style == CombatStyle::Balanced);
+  assert(fresh_res.confidence == 0.f);
+  for (int i = 0; i < CombatProfile::SILBON_ATTACK_COUNT; ++i)
+    assert(fresh_res.attack_bonuses[i] == 0.f);
+
+  // Dodge-reliant player -> detected as DodgeReliant, SackSweep outranks SackSlam at close range in Phase 1.
+  CombatProfile dodger;
+  for (int i = 0; i < 10; ++i)
+    dodger.record_light_attack();
+  for (int i = 0; i < 24; ++i)
+    dodger.record_dodge();
+  const CombatAnalysis dodger_res = dodger.analyze();
+  assert(dodger_res.style == CombatStyle::DodgeReliant);
+  assert(dodger_res.confidence > 0.8f);
+
+  SilbonAI ai_dodge;
+  ai_dodge.apply_profile(dodger);
+  assert(ai_dodge.adaptive_bonus_for(EnemyAction::SackSweep) > ai_dodge.adaptive_bonus_for(EnemyAction::SackSlam));
+  assert(ai_dodge.select_attack(3.2f) == EnemyAction::SackSweep);
+  // Variety still holds: committing SackSweep puts it on cooldown so the next pick rotates cleanly.
+  ai_dodge.commit_attack(EnemyAction::SackSweep);
+  const EnemyAction next_dodge = ai_dodge.select_attack(3.2f);
+  assert(next_dodge != EnemyAction::SackSweep && next_dodge != EnemyAction::None);
+
+  // Heavy-committal player -> detected as HeavyCommittal, prioritizes SackSlam.
+  CombatProfile heavy;
+  for (int i = 0; i < 6; ++i)
+    heavy.record_light_attack();
+  for (int i = 0; i < 18; ++i)
+    heavy.record_heavy_attack();
+  for (int i = 0; i < 6; ++i)
+    heavy.record_dodge();
+  assert(heavy.analyze().style == CombatStyle::HeavyCommittal);
+  SilbonAI ai_heavy;
+  ai_heavy.apply_profile(heavy);
+  assert(ai_heavy.select_attack(3.2f) == EnemyAction::SackSlam);
+
+  // Light spammer -> detected as LightSpammer, boosts SilbonRake strongly over baseline at close range.
+  CombatProfile spammer;
+  for (int i = 0; i < 24; ++i)
+    spammer.record_light_attack();
+  for (int i = 0; i < 8; ++i)
+    spammer.record_combo_finisher();
+  for (int i = 0; i < 4; ++i)
+    spammer.record_dodge();
+  for (int i = 0; i < 10; ++i)
+    spammer.record_combat_distance(2.4f);
+  assert(spammer.analyze().style == CombatStyle::LightSpammer);
+  SilbonAI ai_spam;
+  ai_spam.apply_profile(spammer);
+  assert(ai_spam.adaptive_bonus_for(EnemyAction::SilbonRake) > 15.f);
+  assert(ai_spam.select_attack(2.7f) == EnemyAction::SilbonRake);
+
+  // Kiter -> detected as Kiter, boosts BoneThrow & SilbonLunge while respecting Phase 1 locks.
+  CombatProfile kiter;
+  for (int i = 0; i < 8; ++i)
+    kiter.record_light_attack();
+  for (int i = 0; i < 14; ++i)
+    kiter.record_machete_throw();
+  for (int i = 0; i < 8; ++i)
+    kiter.record_dodge();
+  for (int i = 0; i < 12; ++i)
+    kiter.record_combat_distance(9.5f);
+  const CombatAnalysis kiter_res = kiter.analyze();
+  assert(kiter_res.style == CombatStyle::Kiter);
+  SilbonAI ai_kite;
+  ai_kite.apply_profile(kiter);
+  assert(ai_kite.adaptive_bonus_for(EnemyAction::BoneThrow) > 15.f);
+  assert(ai_kite.adaptive_bonus_for(EnemyAction::SilbonLunge) > 15.f);
+  assert(ai_kite.select_attack(8.0f) == EnemyAction::BoneThrow || ai_kite.select_attack(8.0f) == EnemyAction::SilbonLunge);
+  // Still never unlocks Flurry or Scream in Phase 1.
+  const EnemyAction p1_close = ai_kite.select_attack(3.0f);
+  assert(p1_close != EnemyAction::Flurry && p1_close != EnemyAction::Scream);
+
+  // Silbón attack audit counter increments accurately.
+  kiter.record_silbon_attack(EnemyAction::BoneThrow);
+  kiter.record_silbon_attack(EnemyAction::BoneThrow);
+  assert(kiter.silbon_attacks_used[CombatProfile::silbon_attack_index(EnemyAction::BoneThrow)] == 2);
+}
+
+static void test_silbon_heap_fallback_extraction()
+{
+  SilbonAI ai;
+  ai.check_phase_transition(0.25f); // Phase 3: all 7 attacks unlocked.
+
+  const int count = ai.prepare_candidates(3.2f);
+  assert(count >= 4);
+  assert(ai.has_candidate());
+
+  Designar::DynArray<SilbonCandidate> ranked;
+  ai.ranked_candidates(3.2f, ranked);
+  assert(static_cast<int>(ranked.size()) == count);
+  for (Designar::nat_t i = 1; i < ranked.size(); ++i)
+    assert(ranked[i - 1].priority >= ranked[i].priority);
+
+  // Popping candidates from the heap matches the ranked order strictly (supports O(lg k) fallback).
+  for (Designar::nat_t i = 0; i < ranked.size(); ++i)
+    assert(ai.pop_next_attack() == ranked[i].action);
+  assert(!ai.has_candidate());
+  assert(ai.pop_next_attack() == EnemyAction::None);
+}
+
+static void test_combat_profile_sliding_window()
+{
+  CombatProfile p;
+  // Early in the run: player spams light attacks.
+  for (int i = 0; i < 16; ++i)
+    p.record_light_attack();
+  assert(p.recent_window_size() == 16);
+  assert(p.analyze().style == CombatStyle::LightSpammer);
+
+  // Later in the fight: player pivots to constant dodging; sliding FixedQueue (cap 32) adapts immediately.
+  for (int i = 0; i < 28; ++i)
+    p.record_dodge();
+  assert(p.recent_window_size() == static_cast<int>(CombatProfile::RECENT_WINDOW));
+  assert(p.recent_count(CombatEvent::Dodge) == 28);
+  assert(p.analyze().style == CombatStyle::DodgeReliant);
+}
+
+static void test_world_tree_zones()
+{
+  const WorldTree & world = WorldTree::chapter1();
+  assert(world.node_count() == static_cast<int>(WorldNodeId::Count));
+  assert(world.node_for_chapel(WorldTree::AVENUE_CHAPEL_ID) == WorldNodeId::AvenueChapel);
+  assert(world.node_for_chapel(WorldTree::LLANO_CHAPEL_ID) == WorldNodeId::LlanoChapel);
+
+  // Breadcrumb from root to SilbonArena: Chapter1 -> PlainRegion -> SilbonArena.
+  const Designar::DynArray<WorldNodeId> crumb = world.breadcrumb(WorldNodeId::SilbonArena);
+  assert(crumb.size() == 3);
+  assert(crumb[0] == WorldNodeId::Chapter1);
+  assert(crumb[1] == WorldNodeId::PlainRegion);
+  assert(crumb[2] == WorldNodeId::SilbonArena);
+
+  // Before unlocking El Llano, no fast-travel destination is available from AvenueChapel.
+  assert(world.fast_travel_destinations(WorldTree::AVENUE_CHAPEL_ID, false).is_empty());
+
+  // Once unlocked, fast travel connects both chapels bidirectionally via MTreeNode preorder traversal.
+  const Designar::DynArray<ChapelDestination> from_ave = world.fast_travel_destinations(WorldTree::AVENUE_CHAPEL_ID, true);
+  assert(from_ave.size() == 1);
+  assert(from_ave[0].chapel_id == WorldTree::LLANO_CHAPEL_ID);
+
+  const Designar::DynArray<ChapelDestination> from_llano = world.fast_travel_destinations(WorldTree::LLANO_CHAPEL_ID, true);
+  assert(from_llano.size() == 1);
+  assert(from_llano[0].chapel_id == WorldTree::AVENUE_CHAPEL_ID);
+}
+
+static void test_bestiary_trie_prefix_search()
+{
+  const Bestiary & bestiary = Bestiary::catalog();
+  assert(bestiary.size() == 5);
+  assert(bestiary.beast_count() == 5);
+
+  // Non-creature lore entries must not appear in the bestiary.
+  assert(!bestiary.has_exact("capilla"));
+  assert(!bestiary.has_exact("vinilo"));
+  assert(!bestiary.has_exact("bachaquero"));
+
+  // Accent and case folding works seamlessly.
+  assert(Bestiary::normalize("El Silbón") == "el silbon");
+  assert(Bestiary::normalize("Güino") == "guino");
+  assert(bestiary.has_exact("El Silbón"));
+  assert(bestiary.has_exact("silbon"));
+  assert(bestiary.has_prefix("sil"));
+  assert(!bestiary.has_prefix("zzz"));
+
+  const Designar::DynArray<int> sil_hits = bestiary.search_prefix("sil");
+  assert(sil_hits.size() == 1);
+  assert(std::string(bestiary[sil_hits[0]].key) == "silbon");
+
+  const Designar::DynArray<int> gui_hits = bestiary.search_prefix("Güi");
+  assert(gui_hits.size() == 1);
+  assert(std::string(bestiary[gui_hits[0]].key) == "guino");
+
+  const Designar::DynArray<int> all_hits = bestiary.search_prefix("");
+  assert(static_cast<int>(all_hits.size()) == bestiary.size());
+
+  const Designar::DynArray<int> none_hits = bestiary.search_prefix("xyz");
+  assert(none_hits.is_empty());
+
+  // Sorting & beast unlock metadata.
+  assert(Bestiary::unlock_bit_for("skeleton") >= 230);
+  assert(Bestiary::unlock_bit_for("rat") >= 230);
+  assert(Bestiary::unlock_bit_for("dog") >= 230);
+  assert(Bestiary::unlock_bit_for("guino") >= 230);
+  assert(Bestiary::unlock_bit_for("silbon") >= 230);
+  assert(Bestiary::unlock_bit_for("chapel") == -1);
+  Designar::DynArray<bool> unlocked;
+  for (int i = 0; i < bestiary.size(); ++i)
+    unlocked.append(std::string(bestiary[i].key) == "guino");
+  const Designar::DynArray<int> by_diff = bestiary.sorted(BestiarySort::Difficulty, unlocked);
+  assert(static_cast<int>(by_diff.size()) == 5);
+  assert(std::string(bestiary[by_diff[0]].key) == "silbon");
+  assert(std::string(bestiary[by_diff[1]].key) == "guino");
+  const Designar::DynArray<int> by_zone = bestiary.sorted(BestiarySort::Zone, unlocked);
+  assert(std::string(bestiary[by_zone[0]].key) == "skeleton");
+  const Designar::DynArray<int> by_unlocked = bestiary.sorted(BestiarySort::Unlocked, unlocked);
+  assert(std::string(bestiary[by_unlocked[0]].key) == "guino");
+  const Designar::DynArray<int> by_name = bestiary.sorted(BestiarySort::Name, unlocked);
+  assert(std::string(bestiary[by_name[0]].key) == "guino");
+}
+
+static void test_boss_records_quicksort_and_ranked_avl()
+{
+  BossRecords records;
+  assert(records.is_empty());
+
+  const int r1 = records.add("El Silbón", "Ana", 120.f, 80, 1);
+  assert(r1 == 1);
+  const int r2 = records.add("El Silbón", "Luis", 85.f, 0, 0); // Faster + no-hit bonus -> rank #1.
+  assert(r2 == 1);
+  const int r3 = records.add("Güino", "Carlos", 60.f, 30, 0);
+  assert(r3 >= 1 && r3 <= 3);
+  assert(records.count() == 3);
+
+  // O(lg n) k-th order-statistic query via RankedAVLTree::select.
+  BossRecord best;
+  assert(records.kth_best(0, best));
+  assert(best.player_name == "Luis");
+
+  // Multi-criteria sorting via Designar::quicksort.
+  const Designar::DynArray<BossRecord> by_time = records.sorted(RecordSort::Fastest);
+  assert(by_time.size() == 3);
+  assert(by_time[0].player_name == "Carlos");
+  assert(by_time[1].player_name == "Luis");
+  assert(by_time[2].player_name == "Ana");
+
+  const Designar::DynArray<BossRecord> by_dmg = records.sorted(RecordSort::LeastDamage);
+  assert(by_dmg[0].player_name == "Luis");
+  assert(by_dmg[0].damage_taken == 0);
+
+  // Serialization round-trip + corrupted input rejection.
+  const std::string saved = records.to_text();
+  BossRecords loaded;
+  assert(loaded.from_text(saved));
+  assert(loaded.count() == 3);
+  BossRecord loaded_best;
+  assert(loaded.kth_best(0, loaded_best));
+  assert(loaded_best.player_name == "Luis");
+  assert(!loaded.from_text("garbage_header 99\nbroken"));
+  assert(loaded.count() == 3); // Unchanged on corrupted input.
+
+  // Deduplication keeps exactly one best record per boss_id (no repeated bosses).
+  assert(loaded.deduplicate_by_boss());
+  assert(loaded.count() == 2);
+  assert(!loaded.deduplicate_by_boss()); // Already compacted.
+  BossRecord top_after_dedup;
+  assert(loaded.kth_best(0, top_after_dedup));
+  assert(top_after_dedup.boss_id == "El Silbón");
+  assert(top_after_dedup.player_name == "Luis");
+
+  // upsert_best never duplicates bosses and only replaces when a run beats the stored mark.
+  BossRecords unique;
+  unique.upsert_best("Güino", "P1", 90.f, 60, 0);
+  unique.upsert_best("Güino", "P2", 140.f, 200, 1); // Worse -> must not replace or duplicate.
+  assert(unique.count() == 1);
+  BossRecord guino_best;
+  assert(unique.kth_best(0, guino_best));
+  assert(guino_best.duration_sec == 90.f);
+
+  unique.upsert_best("Güino", "P3", 45.f, 0, 0); // Better -> replaces cleanly in RankedAVLTree.
+  assert(unique.count() == 1);
+  assert(unique.kth_best(0, guino_best));
+  assert(guino_best.duration_sec == 45.f && guino_best.damage_taken == 0);
+
+  unique.upsert_best("El Silbón", "P3", 110.f, 40, 0);
+  assert(unique.count() == 2);
+  const Designar::DynArray<BossRecord> ordered = unique.sorted(RecordSort::Score);
+  assert(ordered.size() == 2);
+  assert(ordered[0].boss_id == "Güino");
+  assert(ordered[1].boss_id == "El Silbón");
+  assert(unique.rank_of(ordered[0]) == 1);
+  assert(unique.rank_of(ordered[1]) == 2);
+}
+
+static void test_defensive_guards()
+{
+  MenuStack stack;
+  stack.back(); // Must not throw on empty stack.
+  stack.move_cursor(1, 5);
+  for (int i = 0; i < MenuStack::MAX_DEPTH + 4; ++i)
+    stack.open(MenuScreen::Pause); // Must not overflow FixedStack.
+  assert(stack.depth() == MenuStack::MAX_DEPTH);
+
+  LootTable empty_loot;
+  assert(empty_loot.pick(0) == NO_ITEM);
+
+  Inventory inv;
+  assert(inv.count(-1) == 0);
+  assert(inv.count(999) == 0);
+  assert(!inv.remove(-1, 1));
+
+  AttackTurns turns;
+  turns.give_back(); // Must not go negative.
+  assert(turns.available());
+}
+
 int main()
 {
   assert(classify_distance(2.f, 3.f, 8.f) == DistanceRange::Near);
@@ -1493,6 +2122,7 @@ int main()
   assert(classify_distance(5.f, 3.f, 8.f) == DistanceRange::Medium);
   assert(classify_distance(9.f, 3.f, 8.f) == DistanceRange::Far);
   test_skill_tree();
+  test_skill_layout();
   test_behavior_tree_priorities();
   test_behavior_tree_rotation();
   test_behavior_tree_empty_queues();
@@ -1501,6 +2131,16 @@ int main()
   test_attack_turns();
   test_enemy_attack();
   test_enemy_stagger();
+  test_silbon_timings();
+  test_silbon_phases();
+  test_silbon_heap_selection();
+  test_silbon_heap_fallback_extraction();
+  test_combat_profile_adaptation();
+  test_combat_profile_sliding_window();
+  test_world_tree_zones();
+  test_bestiary_trie_prefix_search();
+  test_boss_records_quicksort_and_ranked_avl();
+  test_defensive_guards();
   test_player_action_lifetime();
   test_player_action_buffer();
   test_player_dodge_cancel();
@@ -1526,6 +2166,7 @@ int main()
   test_loot_table();
   test_player_stats();
   test_raising_a_stat();
+  test_stat_branches();
   test_exchange_rate();
   test_inflation_by_zone();
   test_coffee_capacity();
@@ -1547,6 +2188,8 @@ int main()
   test_player_throw();
   test_rage();
   test_wearing_the_cap();
+  test_keepsakes();
+  test_new_consumables();
   test_endless_lochas();
   return 0;
 }

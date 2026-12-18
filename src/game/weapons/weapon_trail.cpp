@@ -1,5 +1,7 @@
 #include "weapon_trail.hpp"
 
+#include <game/common/safe_guard.hpp>
+
 using namespace godot;
 
 void WeaponTrail::_ready()
@@ -10,38 +12,63 @@ void WeaponTrail::_ready()
 
 void WeaponTrail::add_sample(const Vector3 & base, const Vector3 & tip)
 {
-  newest = (newest + 1) % SAMPLES;
-  samples[newest] = Sample{base, tip, 0.f};
+  N58::safe_call("WeaponTrail::add_sample", [&]() {
+    if (samples.is_full())
+      samples.pop_back();
+    samples.push_front(Sample{base, tip, 0.f});
+  });
 }
 
 void WeaponTrail::_process(double delta)
 {
-  for (Sample & sample : samples)
-    sample.age += static_cast<float>(delta);
+  N58::safe_call("WeaponTrail::_process", [&]() {
+    const float dt = static_cast<float>(delta);
+    const Designar::nat_t n = samples.size();
+    for (Designar::nat_t i = 0; i < n; ++i)
+    {
+      Sample s = samples.pop_front();
+      s.age += dt;
+      samples.push_back(s);
+    }
 
-  ribbon->clear_surfaces();
+    while (!samples.is_empty() && samples.back().age >= LIFETIME)
+      samples.pop_back();
 
-  int count = 0;
-  while (count < SAMPLES)
-  {
-    const Sample & sample = samples[(newest - count + SAMPLES) % SAMPLES];
-    if (sample.age >= LIFETIME)
-      break;
-    if (count > 0 && sample.age - samples[(newest - count + 1 + SAMPLES) % SAMPLES].age > MAX_GAP)
-      break;
-    ++count;
-  }
-  if (count < 2)
-    return;
+    ribbon->clear_surfaces();
+    const Designar::nat_t live = samples.size();
+    if (live < 2)
+      return;
 
-  ribbon->surface_begin(Mesh::PRIMITIVE_TRIANGLE_STRIP);
-  for (int i = 0; i < count; ++i)
-  {
-    const Sample & sample = samples[(newest - i + SAMPLES) % SAMPLES];
-    const float life = 1.f - sample.age / LIFETIME;
-    ribbon->surface_set_color(Color(1.f, 1.f, 1.f, life * life));
-    ribbon->surface_add_vertex(sample.base);
-    ribbon->surface_add_vertex(sample.tip);
-  }
-  ribbon->surface_end();
+    // Collect the contiguous slice of the current swing (stop at any gap > MAX_GAP),
+    // preserving exact deque order by rotating all `live` items back into place.
+    Sample slice[SAMPLES];
+    Designar::nat_t count = 0;
+    bool broken = false;
+    for (Designar::nat_t i = 0; i < live; ++i)
+    {
+      Sample s = samples.pop_front();
+      if (!broken)
+      {
+        if (count > 0 && s.age - slice[count - 1].age > MAX_GAP)
+          broken = true;
+        else
+          slice[count++] = s;
+      }
+      samples.push_back(s);
+    }
+
+    if (count < 2)
+      return;
+
+    ribbon->surface_begin(Mesh::PRIMITIVE_TRIANGLE_STRIP);
+    for (Designar::nat_t i = 0; i < count; ++i)
+    {
+      const Sample & sample = slice[i];
+      const float life = 1.f - sample.age / LIFETIME;
+      ribbon->surface_set_color(Color(tint.r, tint.g, tint.b, life * life * tint.a));
+      ribbon->surface_add_vertex(sample.base);
+      ribbon->surface_add_vertex(sample.tip);
+    }
+    ribbon->surface_end();
+  });
 }
