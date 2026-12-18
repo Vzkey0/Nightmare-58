@@ -1,6 +1,6 @@
 # Nightmare 58: Cinemática de apertura
 
-Estado: borrador del guion. Va del negro inicial hasta que el jugador toma el control con el machete.
+Guion e implementación de la cinemática de apertura: del negro inicial hasta que el jugador toma el control con el machete.
 
 ## Idea
 
@@ -27,8 +27,6 @@ silbido que nadie nombra.
 | 4 | El terremoto | 0:40 | Edificios partidos, la madre y la radio que se calla |
 | 5 | La vía | 0:15 | Silbido lejano, esqueletos en la vía, volantazo y choque |
 | 6 | Despertar | 0:40 | Luis en el suelo, el machete y la primera pelea |
-
-**Fecha:** 18 de mayo de 2018 o por ahi
 
 ## Cámara
 

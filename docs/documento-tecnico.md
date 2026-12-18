@@ -2,23 +2,23 @@
 
 | | |
 |---|---|
-| **Autores** | Juan Daniel Mendoza Sanchez, Juan Enrique Uzcategui Zambrano, Jeison David Hernandez Peraza |
-| **Estado** | Entrega final del prototipo del capítulo 1 |
-| **Versión** | 1.4, 2026-12-17 (ver [historial](#c-historial-de-versiones)) |
-| **Relacionados** | [PDD](PDD.md) (qué es el juego), [Convenciones](Convenciones.md) (cómo se escribe el código), [Justificaciones](Justificaciones.md) (por qué cada estructura), [lore](lore.md), [guía de arte](art_guide.md), [apertura](opening.md) |
+| **Autores** | Juan Daniel Mendoza Sánchez, Juan Enrique Uzcátegui Zambrano, Jeison David Hernández Peraza |
+| **Estado** | Versión 1.0 — Capítulo 1 jugable |
+| **Versión** | 1.5, 2026-12-18 (ver [historial](#c-historial-de-versiones)) |
+| **Relacionados** | [Convenciones](Convenciones.md) (estándares de código), [Justificaciones](Justificaciones.md) (por qué cada estructura), [lore](lore.md), [guía de arte](art_guide.md), [apertura](opening.md), [guía de desarrollo](guia.md) |
 
 ## 1. Introducción y visión general
 
 ### 1.1 Resumen
 
-Nightmare 58 es un souls-like 3D low poly en C++17 sobre Godot 4.7.2 (GDExtension).
-Es el proyecto de Programación 3: **todas las estructuras de datos del juego (tanto en el
-núcleo como en la capa de motor, con 0 contenedores STL en todo `src/`) provienen de
-DeSiGNAR**. La lógica vive en una librería estática sin dependencia de Godot que se prueba
-y mide desde terminal; una capa delgada la conecta al motor con fronteras protegidas contra
-excepciones.
+Nightmare 58 es un *souls-like* 3D *low poly* en **C++17** sobre **Godot 4.7.2** (GDExtension).
+**Todas las estructuras de datos del juego (tanto en el núcleo como en la capa de motor, con 0
+contenedores STL en todo `src/`) provienen de [DeSiGNAR](https://github.com/r3mmurd/DeSiGNAR)**
+(creada por Alejandro J. Mujica, licencia MIT). La lógica vive en una librería estática sin
+dependencia de Godot que se prueba y mide desde terminal; una capa delgada la conecta al motor
+con fronteras protegidas contra excepciones.
 
-**Alcance de la entrega:** prototipo jugable completo del capítulo 1: cinemática de apertura
+**Alcance del Capítulo 1:** experiencia jugable completa: cinemática de apertura
 en carro, tutorial interactivo de 3 tarjetas con placas `Enter` y `H`, Avenida Devastada
 (capilla con El Padre, Bachaquero con tienda y árbol del machete, combate, viaje rápido
 jerárquico mediante `WorldTree` y minijefe Güino), transición a El Llano (camino nocturno
@@ -48,11 +48,11 @@ interactivo de la foto familiar y secuencia de victoria con cierre del prototipo
 
 ### 1.3 Contenido y trazabilidad
 
-Este documento explica **cómo está construido** el juego; el diseño de juego vive en el PDD.
+Este documento explica **cómo está construido** el juego, su arquitectura y su evolución semanal.
 Las secciones 1 a 8 siguen el formato de documento de diseño de software; los anexos
 recogen pruebas y benchmarks, el avance semana tras semana y el historial de versiones.
 
-Cada decisión técnica es trazable en tres pasos: **requisito** (PDD) → **decisión y
+Cada decisión técnica es trazable en tres pasos: **requisito de diseño** → **decisión y
 medición** (ficha `J-xxx` en [Justificaciones.md](Justificaciones.md)) → **código**
 (comentario `// J-xxx:` junto a la declaración).
 
@@ -91,7 +91,8 @@ flowchart TD
 
 ### 3.1 Marco teórico: estructuras de DeSiGNAR utilizadas
 
-Todos los sistemas propuestos en el PDD están implementados y justificados (fichas `J-001` a
+Todos los subsistemas del Capítulo 1 están implementados y justificados sobre
+[DeSiGNAR](https://r3mmurd.github.io/DeSiGNAR/) (fichas `J-001` a
 `J-024`; `J-011` fue retirada al eliminarse la mecánica del fantasma). Complejidades,
 alternativas descartadas y resultados de benchmark viven en [Justificaciones.md](Justificaciones.md).
 
@@ -329,7 +330,7 @@ flowchart LR
 
 ### B. Avance semana tras semana
 
-Resumen conciso de lo entregado cada semana (26 de octubre al 17 de diciembre de 2026) y las
+Resumen conciso del avance alcanzado cada semana (26 de octubre al 18 de diciembre de 2026) y las
 decisiones técnicas que dejó cada iteración. El detalle por commit vive en el historial de git.
 
 #### Semana 1 (26 oct – 1 nov) — Base arquitectónica, combate inicial y guardado
@@ -390,7 +391,7 @@ decisiones técnicas que dejó cada iteración. El detalle por commit vive en el
   `SilbonAI`; ampliación de `J-013` (`FixedQueue` cap. 12); limpieza de dependencias.
 
 #### Semana 8 (12 – 17 dic) — Estructuras faltantes (0 STL), benchmarks y pulido final tras playtest
-- **Avance de estructuras y arquitectura:** cierre al 100 % de las estructuras del PDD con
+- **Avance de estructuras y arquitectura:** cierre al 100 % de las estructuras planificadas con
   **0 contenedores STL en todo `src/`**: `WorldTree` para viaje rápido (`MTreeNode`), `Bestiary`
   (`Trie<char>` + ordenamiento `quicksort`), `BossRecords` (`RankedAVLTree` + `quicksort`),
   ventana deslizante de 32 eventos en `CombatProfile` (`FixedQueue`), extracción de respaldos
@@ -424,3 +425,4 @@ decisiones técnicas que dejó cada iteración. El detalle por commit vive en el
 | 1.2 | 2026-12-03 | Arquitectura de El Silbón (`SilbonAI` + `FixedHeap` J-017), El Llano, silbido invertido y cierre jugable |
 | 1.3 | 2026-12-11 | Desarrollo semanal (semanas 5–7), música dinámica/VFX, tutorial, `QuickSlots` (12) y perfil adaptativo en JSON |
 | 1.4 | 2026-12-17 | Cierre total de estructuras DeSiGNAR (`J-018` a `J-024`, 0 STL en `src/`), 8 benchmarks con resumen empírico, avance detallado semana tras semana (semanas 1–8) y pulido final de UX/UI tras playtest (bandera de Venezuela, tutorial `Enter`/`H`, bestiario desbloqueable, récords limpios, Bachaquero en vivo, recompensa de Güino y visor de Foto familiar) |
+| 1.5 | 2026-12-18 | Consolidación documental del repositorio: eliminación del borrador obsoleto (`PDD.md`), actualización de `README.md`, `lore.md` y guías al alcance real del Capítulo 1, y créditos completos a DeSiGNAR |

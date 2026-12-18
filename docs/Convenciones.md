@@ -159,7 +159,7 @@ benchmarks/    Mediciones de rendimiento.
 game/          Proyecto Godot: escenas, modelos y audio.
 art/           Archivos .blend editables (ver art_guide.md).
 extern/        DeSiGNAR y godot-cpp (no se modifican).
-docs/          PDD, convenciones y justificaciones.
+docs/          Documento técnico, justificaciones, lore, guías y convenciones.
 ```
 
 - `src/core/` no incluye nada de Godot.
