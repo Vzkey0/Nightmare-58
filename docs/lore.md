@@ -7,7 +7,7 @@
 
 ## El mundo
 
-Venezuela, 2015-2018. Durante generaciones, El Silbón, La Sayona y otras leyendas
+Venezuela, 2015-2019. Durante generaciones, El Silbón, La Sayona y otras leyendas
 fueron cuentos para asustar a los niños. En realidad dormían, porque
 las leyendas se alimentan de lo que deja la tristeza: el miedo, el duelo y la culpa.
 

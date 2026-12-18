@@ -20,7 +20,7 @@ silbido que nadie nombra.
 
 | # | Parte | Dura | Qué pasa |
 |---|---|---|---|
-| 0 | Negro | 0:10 | Lluvia y una radio sintonizando. Aparece "Caracas, 19 de mayo de 2018" |
+| 0 | Negro | 0:10 | Lluvia y una radio sintonizando. Aparece "Caracas, 7 de marzo de 2019" |
 | 1 | Llegada | 0:30 | Dentro del carro. Luis lo recogió en el aeropuerto |
 | 2 | La plata | 0:45 | Inflación, colas y bachaqueros, mientras pasan por un abasto vacío |
 | 3 | La gente | 0:30 | Los que se fueron, la ciudad vacía y el machete en el asiento de atrás |
@@ -73,7 +73,7 @@ La velocidad baja un poco en las partes 2 y 4, para que se lean los edificios mi
 
 En el centro, letra blanca simple, aparece y se desvanece:
 
-> Caracas, 19 de mayo de 2018
+> Caracas, 7 de marzo de 2019
 
 [La radio encuentra una gaita a media canción. Corte al carro.]
 
@@ -102,8 +102,8 @@ carro.
 
 [B]
 
-**L:** Los precios los cambian dos veces al día. En la mañana un kilo de harina, en la tarde lo
-mismo cuesta el doble.
+**L:** Te duermes y al día siguiente ya duplicó el precio. Hoy un kilo de harina, mañana lo mismo
+cuesta el doble.
 
 **L:** Ya nadie cuenta los billetes. Los pesan.
 
