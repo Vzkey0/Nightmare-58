@@ -41,6 +41,7 @@ Todas las estructuras de datos del proyecto provienen de **[DeSiGNAR](https://r3
 - **Compilador C++17:** GCC 9+ o Clang 13+
 - **CMake:** 3.20 o superior
 - **Make** (GNU Make) o **Ninja**
+- **Python 3:** 3.4 o superior *(requerido por `godot-cpp` durante CMake)*
 - **Git**
 - **[Godot 4.7.2-stable](https://godotengine.org/download/archive/4.7.2-stable/)** *(versión exacta para compatibilidad ABI con `godot-cpp`)*
 
@@ -52,7 +53,7 @@ Todas las estructuras de datos del proyecto provienen de **[DeSiGNAR](https://r3
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake make ninja-build git
+sudo apt install -y build-essential cmake make ninja-build python3 git
 git clone --recursive https://github.com/Vzkey0/Nightmare-58.git
 cd Nightmare-58
 
@@ -78,7 +79,7 @@ Al finalizar, genera `game/bin/nightmare58.linux.template_debug.x86_64.so`.
 2. Abre la terminal **MSYS2 UCRT64** desde el menú Inicio e instala las herramientas:
 
    ```bash
-   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja make
+   pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python make
    ```
 
 3. Clona en una ruta corta sin espacios ni sincronización en la nube (por ejemplo `C:\Nightmare-58`) y compila:
@@ -108,7 +109,7 @@ Al finalizar, genera `game/bin/nightmare58.windows.template_debug.x86_64.dll`.
 
 ```bash
 xcode-select --install
-brew install cmake ninja git
+brew install cmake ninja python3 git
 git clone --recursive https://github.com/Vzkey0/Nightmare-58.git
 cd Nightmare-58
 
